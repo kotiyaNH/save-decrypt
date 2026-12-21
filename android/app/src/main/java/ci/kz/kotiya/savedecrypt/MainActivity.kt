@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1127,13 +1128,14 @@ private fun WindowPanel(
         closed = false
     }
 
+    val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val tablet = maxWidth >= 840.dp
         val wide = maxWidth >= 1080.dp
-        val boundsW = maxWidth.toPx()
-        val boundsH = maxHeight.toPx()
-        val marginPx = (if (tablet) 14.dp else 10.dp).toPx()
-        val titleBarPx = 52.dp.toPx()
+        val boundsW = with(density) { maxWidth.toPx() }
+        val boundsH = with(density) { maxHeight.toPx() }
+        val marginPx = with(density) { (if (tablet) 14.dp else 10.dp).toPx() }
+        val titleBarPx = with(density) { 52.dp.toPx() }
         val defaultW = (boundsW - marginPx * 2).coerceAtLeast(0f)
         val defaultH = (boundsH - marginPx * 2).coerceAtLeast(0f)
         // 最小尺寸：平板保留侧栏/右栏可读宽度，手机保证菜单与状态栏不挤爆；
@@ -1142,8 +1144,8 @@ private fun WindowPanel(
             wide -> 920.dp
             tablet -> 700.dp
             else -> 300.dp
-        }).toPx().coerceAtMost(defaultW)
-        val minH = (if (tablet) 480.dp else 420.dp).toPx()
+        }).let { with(density) { it.toPx() } }.coerceAtMost(defaultW)
+        val minH = with(density) { (if (tablet) 480.dp else 420.dp).toPx() }
             .coerceAtMost(defaultH)
 
         // 以下 eff* 只在 graphicsLayer/layout/手势回调里读状态，
