@@ -1,0 +1,34 @@
+name: Build Save Decrypt IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "project.yml"
+      - ".github/workflows/build-ipa.yml"
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project
+        run: xcodegen generate
+      - name: Build unsigned IPA
+        run: |
+          xcodebuild -project SaveDecrypt.xcodeproj -scheme SaveDecrypt \
+            -configuration Release -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/SaveDecrypt.app" Payload/
+          zip -r SaveDecrypt-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SaveDecrypt-unsigned-ipa
+          path: SaveDecrypt-unsigned.ipa
