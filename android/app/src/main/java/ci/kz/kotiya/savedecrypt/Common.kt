@@ -89,6 +89,10 @@ class QueueItem(
     var hasDb by mutableStateOf(false)
     var currentEncrypted by mutableStateOf(false)
     var encryptable by mutableIntStateOf(0)
+    // 完整性检测报告（null=还没检测/自动检测已关闭）
+    var integrity by mutableStateOf<
+        ci.kz.kotiya.savedecrypt.engine.SaveDecryptEngine.IntegrityReport?>(null)
+    var integrityChecking by mutableStateOf(false)
 }
 
 class HistoryRecord(

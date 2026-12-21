@@ -4,6 +4,9 @@ import UserNotifications
 struct SettingsView: View {
     @AppStorage("option.exportMcWorld") private var exportMcWorld = true
     @AppStorage("option.notifyWhenDone") private var notifyWhenDone = false
+    /// 选文件后自动检测存档是否损坏（默认开，解密页共用同一开关）
+    @AppStorage("option.autoIntegrityCheck")
+    private var autoIntegrityCheck = true
     @State private var outputSizeText = "计算中…"
     @State private var stagingSizeText = "计算中…"
     @State private var showingCleanupConfirm = false
@@ -113,6 +116,13 @@ struct SettingsView: View {
                     Toggle(isOn: notifyBinding) {
                         Label("完成后通知我", systemImage: "bell.badge")
                     }
+                    Toggle(isOn: $autoIntegrityCheck) {
+                        Label("选文件后自动检测损坏",
+                              systemImage: "checkmark.shield")
+                    }
+                    Text("选文件后只读检查存档是否损坏（文件头、中央目录、关键条目 CRC、level.dat、db/CURRENT 与 MANIFEST、加密魔数、世界根），不修改原文件，结果显示在解密页；关闭后仍可在解密页手动检测。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("存储管理") {

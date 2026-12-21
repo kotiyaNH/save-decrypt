@@ -50,8 +50,11 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +88,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ci.kz.kotiya.savedecrypt.engine.SaveDecryptEngine
 import java.io.File
 
 class DecryptCallbacks(
@@ -101,6 +105,7 @@ class DecryptCallbacks(
     val onKeyChange: (String) -> Unit,
     val onExportChange: (Boolean) -> Unit,
     val onNotifyChange: (Boolean) -> Unit,
+    val onCheckIntegrity: (QueueItem) -> Unit,
 )
 
 @Composable
@@ -116,6 +121,7 @@ fun DecryptPane(
     progress: Float,
     progressStage: String,
     showQueue: Boolean,
+    autoIntegrityCheck: Boolean,
     cb: DecryptCallbacks,
 ) {
     val accent = if (encryptMode) Amber else Emerald
@@ -159,6 +165,13 @@ fun DecryptPane(
                         processing || picking || scanning, cb)
                 }
             }
+            if (selected != null) {
+                item {
+                    Entrance(210) {
+                        IntegrityCard(selected, autoIntegrityCheck, accent, cb)
+                    }
+                }
+            }
             if (showQueue && queue.isNotEmpty()) {
                 item {
                     Entrance(240) {
@@ -198,7 +211,7 @@ fun DecryptPane(
                     modifier = Modifier.weight(1f).height(58.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = OnAccent,
+                        containerColor = Emerald, contentColor = OnAccent,
                     ),
                 ) {
                     Text(exportButtonText(finished), fontSize = 17.sp,
@@ -212,7 +225,7 @@ fun DecryptPane(
                     modifier = Modifier.weight(1f).height(58.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = OnAccent,
+                        containerColor = Emerald, contentColor = OnAccent,
                         disabledContainerColor = CardBg2,
                         disabledContentColor = TextSub,
                     ),
@@ -802,6 +815,17 @@ private fun QueueRow(
                 }
             }
         }
+        val integrity = item.integrity
+        if (integrity != null &&
+            integrity.verdict != SaveDecryptEngine.Verdict.OK_DECRYPTABLE &&
+            integrity.verdict != SaveDecryptEngine.Verdict.PLAIN
+        ) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "完整性检查：${integrity.verdictTitle}",
+                color = Orange, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            )
+        }
         val result = item.resultFile
         if (item.state == ItemState.DONE && result != null) {
             Spacer(Modifier.height(10.dp))
@@ -1005,6 +1029,132 @@ fun RightPanel(
                     Text("选择存档（可多选）", color = accent, fontSize = 16.sp,
                         fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+    }
+}
+
+/** 完整性检测结果卡：逐项 ✓/✗/警告 + 结论与建议下一步。只读检测，不改原文件。 */
+@Composable
+private fun IntegrityCard(
+    item: QueueItem,
+    autoIntegrityCheck: Boolean,
+    accent: Color,
+    cb: DecryptCallbacks,
+) {
+    val report = item.integrity
+    val verdictColor = when (report?.verdict) {
+        SaveDecryptEngine.Verdict.OK_DECRYPTABLE,
+        SaveDecryptEngine.Verdict.PLAIN -> Emerald
+        SaveDecryptEngine.Verdict.OLD_ENCRYPTED -> Orange
+        null -> TextSub
+        else -> Danger
+    }
+    GlassCard(accent = verdictColor.copy(alpha = 0.28f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.FactCheck, null, tint = accent)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "存档完整性检查", color = TextMain, fontSize = 17.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+            )
+            StatusChip(
+                when {
+                    item.integrityChecking -> "检测中"
+                    report != null -> report.verdictTitle
+                    else -> "未检测"
+                },
+                verdictColor,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        if (report == null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (item.integrityChecking) {
+                    CircularProgressIndicator(
+                        color = accent, strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    when {
+                        item.integrityChecking ->
+                            "正在逐项检查文件头、中央目录、CRC 与 db 结构…只读检测，不修改原文件。"
+                        autoIntegrityCheck -> "等待检测…"
+                        else -> "自动检测已关闭（可在「设置」里打开），也可以手动检测一次。"
+                    },
+                    color = TextSub, fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (!item.integrityChecking) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { cb.onCheckIntegrity(item) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("手动检测是否损坏", color = accent,
+                        fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
+            report.items.forEachIndexed { index, check ->
+                val (icon, color, label) = when (check.status) {
+                    SaveDecryptEngine.CheckStatus.PASS ->
+                        Triple(Icons.Filled.CheckCircle, Emerald, "通过")
+                    SaveDecryptEngine.CheckStatus.WARN ->
+                        Triple(Icons.Filled.Warning, Orange, "警告")
+                    SaveDecryptEngine.CheckStatus.FAIL ->
+                        Triple(Icons.Filled.Cancel, Danger, "失败")
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(icon, label, tint = color,
+                        modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(check.title, color = TextMain, fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold)
+                        Text(check.detail, color = TextSub, fontSize = 12.sp)
+                    }
+                }
+                if (index < report.items.lastIndex) {
+                    Box(
+                        Modifier.fillMaxWidth().height(1.dp)
+                            .background(TextMain.copy(alpha = 0.06f))
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(verdictColor.copy(alpha = 0.1f))
+                    .padding(12.dp)
+            ) {
+                Column {
+                    Text(
+                        "结论：${report.verdictTitle}", color = verdictColor,
+                        fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(report.suggestion, color = TextMain, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = { cb.onCheckIntegrity(item) },
+                enabled = !item.integrityChecking,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(
+                    if (item.integrityChecking) "正在重新检测…" else "重新检测",
+                    color = accent, fontSize = 14.sp,
+                )
             }
         }
     }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -63,6 +64,8 @@ fun SettingsPane(
     onExportChange: (Boolean) -> Unit,
     notifyWhenDone: Boolean,
     onNotifyChange: (Boolean) -> Unit,
+    autoIntegrityCheck: Boolean,
+    onAutoIntegrityCheckChange: (Boolean) -> Unit,
     processing: Boolean,
     onCleanupAll: (onDone: (String) -> Unit) -> Unit,
     onClearTemp: (onDone: (String) -> Unit) -> Unit,
@@ -132,6 +135,15 @@ fun SettingsPane(
                 title = "完成后通知我",
                 checked = notifyWhenDone,
                 onCheckedChange = onNotifyChange,
+                enabled = !processing,
+            )
+            DividerLine()
+            SettingSwitchRow(
+                icon = Icons.Filled.FactCheck,
+                title = "自动检查存档是否损坏",
+                subtitle = "选文件后逐项检测文件头、CRC 与 db 结构，只读不改原文件",
+                checked = autoIntegrityCheck,
+                onCheckedChange = onAutoIntegrityCheckChange,
                 enabled = !processing,
             )
         }
@@ -309,6 +321,7 @@ private fun SettingSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
+    subtitle: String? = null,
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -321,9 +334,13 @@ private fun SettingSwitchRow(
     ) {
         Icon(icon, null, tint = Emerald, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
-        Text(title, color = TextMain, fontSize = 16.sp,
-            modifier = Modifier.weight(1f), maxLines = 1,
-            overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextMain, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, color = TextSub, fontSize = 12.sp)
+            }
+        }
         Switch(
             checked = checked,
             onCheckedChange = null,

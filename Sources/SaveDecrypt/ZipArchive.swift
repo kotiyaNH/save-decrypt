@@ -260,6 +260,173 @@ enum ZipArchive {
         return metas
     }
 
+    // MARK: - 完整性检测探针（只读，不抛错）
+
+    /// 损坏检测用的只读探针结果：metadata() 抛错时也能区分
+    /// 「没有 EOCD（多半截断）」与「中央目录本身对不上（真损坏）」。
+    struct Probe {
+        let fileSize: Int64
+        /// 文件头最多 4 字节（判 PK 签名用）。
+        let head: Data
+        /// EOCD 在文件中的偏移；找不到为 nil。
+        let eocdOffset: Int?
+        /// EOCD 声明的条目数 / 中央目录偏移 / 中央目录大小。
+        let declaredEntryCount: Int?
+        let centralOffset: Int?
+        let centralSize: Int?
+        let isMultiDisk: Bool
+        /// 条目数/中央目录字段是 ZIP64 哨兵值（本应用不支持）。
+        let isZip64Sentinel: Bool
+    }
+
+    /// 只读文件头与尾部 EOCD，不读条目正文、不修改文件。
+    /// 打不开/读不到返回 nil，由调用方按无法读取报告。
+    static func probe(url: URL) -> Probe? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer { try? handle.close() }
+        guard let fileSize = try? handle.seekToEnd() else { return nil }
+        var head = Data()
+        if fileSize > 0 {
+            try? handle.seek(toOffset: 0)
+            head = (try? handle.read(upToCount: 4)) ?? Data()
+        }
+        var eocdOffset: Int? = nil
+        var declaredEntryCount: Int? = nil
+        var centralOffset: Int? = nil
+        var centralSize: Int? = nil
+        var isMultiDisk = false
+        var isZip64Sentinel = false
+        if fileSize >= 22 {
+            // 与 metadata 同口径：只读尾部、注释长度必须对得上，
+            // 注释里伪造的 EOCD 签名不能被误认
+            let tailLength = Int(min(fileSize, 65_557))
+            try? handle.seek(toOffset: fileSize - UInt64(tailLength))
+            if let tail = try? handle.read(upToCount: tailLength),
+               tail.count == tailLength {
+                var index = tail.count - 22
+                while index >= 0 {
+                    if readUInt32(tail, at: index) == 0x0605_4B50 {
+                        let commentLength = Int(
+                            readUInt16(tail, at: index + 20)
+                        )
+                        if index + 22 + commentLength == tail.count {
+                            eocdOffset = Int(fileSize) - tailLength + index
+                            declaredEntryCount = Int(
+                                readUInt16(tail, at: index + 10)
+                            )
+                            centralSize = Int(
+                                readUInt32(tail, at: index + 12)
+                            )
+                            centralOffset = Int(
+                                readUInt32(tail, at: index + 16)
+                            )
+                            isMultiDisk =
+                                readUInt16(tail, at: index + 4) != 0
+                                || readUInt16(tail, at: index + 6) != 0
+                                || readUInt16(tail, at: index + 8)
+                                    != readUInt16(tail, at: index + 10)
+                            isZip64Sentinel =
+                                declaredEntryCount == 0xFFFF
+                                || centralSize == 0xFFFF_FFFF
+                                || centralOffset == 0xFFFF_FFFF
+                            break
+                        }
+                    }
+                    index -= 1
+                }
+            }
+        }
+        return Probe(
+            fileSize: Int64(fileSize),
+            head: head,
+            eocdOffset: eocdOffset,
+            declaredEntryCount: declaredEntryCount,
+            centralOffset: centralOffset,
+            centralSize: centralSize,
+            isMultiDisk: isMultiDisk,
+            isZip64Sentinel: isZip64Sentinel
+        )
+    }
+
+    /// 全部条目的本地头核对结果（只读头与范围，不读正文）。
+    struct LocalHeaderCheck {
+        /// 本地头签名/flags/method/文件名与中央目录对不上的首个条目名。
+        var mismatchedEntryName: String? = nil
+        /// 本地头或正文范围超出文件末尾的首个条目名（截断迹象）。
+        var truncatedEntryName: String? = nil
+        var checkedCount = 0
+    }
+
+    /// 逐条目核对本地头与正文范围是否落在文件内：便宜地覆盖全部
+    /// 条目（关键条目的 CRC 另由 extract 全文校验）。只读不修改。
+    static func checkLocalHeaders(
+        in metas: [Meta], url: URL, fileSize: Int64
+    ) -> LocalHeaderCheck {
+        var result = LocalHeaderCheck()
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            result.mismatchedEntryName = metas.first?.name
+            return result
+        }
+        defer { try? handle.close() }
+        for meta in metas {
+            result.checkedCount += 1
+            // 本地头本身都放不下：文件在条目处被截断
+            guard Int64(meta.localOffset) + 30 <= fileSize else {
+                if result.truncatedEntryName == nil {
+                    result.truncatedEntryName = meta.name
+                }
+                continue
+            }
+            do {
+                try handle.seek(toOffset: UInt64(meta.localOffset))
+                guard let header = try handle.read(upToCount: 30),
+                      header.count == 30 else {
+                    if result.truncatedEntryName == nil {
+                        result.truncatedEntryName = meta.name
+                    }
+                    continue
+                }
+                guard readUInt32(header, at: 0) == 0x0403_4B50,
+                      readUInt16(header, at: 6) == meta.flags,
+                      readUInt16(header, at: 8) == meta.method else {
+                    if result.mismatchedEntryName == nil {
+                        result.mismatchedEntryName = meta.name
+                    }
+                    continue
+                }
+                let nameLength = Int(readUInt16(header, at: 26))
+                let extraLength = Int(readUInt16(header, at: 28))
+                guard let localName = try handle.read(
+                    upToCount: nameLength
+                ), localName.count == nameLength else {
+                    if result.truncatedEntryName == nil {
+                        result.truncatedEntryName = meta.name
+                    }
+                    continue
+                }
+                guard localName == Data(meta.rawName.utf8) else {
+                    if result.mismatchedEntryName == nil {
+                        result.mismatchedEntryName = meta.name
+                    }
+                    continue
+                }
+                let dataStart = Int64(meta.localOffset) + 30
+                    + Int64(nameLength) + Int64(extraLength)
+                if dataStart + Int64(meta.compressedSize) > fileSize,
+                   result.truncatedEntryName == nil {
+                    result.truncatedEntryName = meta.name
+                }
+            } catch {
+                if result.mismatchedEntryName == nil {
+                    result.mismatchedEntryName = meta.name
+                }
+            }
+        }
+        return result
+    }
+
     /// 逐条目提取单个文件内容（用完即释放）。
     /// maxBytes 非 nil 时只取前若干字节（判魔数用，不验 CRC）：
     /// stored 条目只读头部，deflate 流式解码到所需字节即停，

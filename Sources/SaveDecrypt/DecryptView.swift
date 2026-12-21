@@ -9,6 +9,8 @@ import UserNotifications
 /// 卡片用系统材质（.ultraThinMaterial），iOS 26 上按钮与 TabBar 自动呈现 Liquid Glass。
 struct DecryptView: View {
     @EnvironmentObject private var store: RecordStore
+    /// 底部状态栏文案上报给窗口骨架（就绪/队列数/检测结论）
+    @Binding var shellStatus: String
 
     /// 批量队列：一次可多选，逐个处理并显示各自状态。
     struct QueueItem: Identifiable {
@@ -23,6 +25,9 @@ struct DecryptView: View {
         let file: PickedFile
         let scan: DecryptEngine.ScanResult?
         var status: Status = .waiting
+        /// 损坏检测报告（只读检测）；nil = 未检测（自动检测关闭
+        /// 或还没手动检测），开始处理前会自动补检（开关开时）。
+        var integrity: DecryptEngine.IntegrityReport? = nil
     }
 
     @State private var queue: [QueueItem] = []
@@ -152,6 +157,11 @@ struct DecryptView: View {
 
     @AppStorage("option.exportMcWorld") private var exportMcWorld = true
     @AppStorage("option.notifyWhenDone") private var notifyWhenDone = false
+    /// 选文件后自动检测存档是否损坏（设置里可关，默认开）
+    @AppStorage("option.autoIntegrityCheck")
+    private var autoIntegrityCheck = true
+    /// 手动检测进行中（自动检测在选文件后台任务里，不用这个标记）
+    @State private var isCheckingIntegrity = false
 
     private let emerald: Color = Color.sdEmerald
     private let amber: Color = Color.sdAmber
@@ -308,6 +318,39 @@ struct DecryptView: View {
         return "已检测到存档结构，可以开始"
     }
 
+    /// 窗口骨架底部状态栏：就绪状态 · 队列数 · 损坏检测结论。
+    /// 结论口径与检测卡片一致（首个文件详情），多文件附已检数。
+    private var shellStatusText: String {
+        let readiness: String
+        if isPicking {
+            readiness = "读取中"
+        } else if isRunning {
+            readiness = "处理中"
+        } else if isCheckingIntegrity {
+            readiness = "检测中"
+        } else if isFailed {
+            readiness = "处理未完成"
+        } else if doneCount > 0, waitingCount == 0 {
+            readiness = "已完成"
+        } else {
+            readiness = "就绪"
+        }
+        let conclusion: String
+        if queue.isEmpty {
+            conclusion = "未检测"
+        } else if let report = queue.first?.integrity {
+            let checked = queue.filter { $0.integrity != nil }.count
+            conclusion = queue.count > 1
+                ? "\(report.conclusion.title)（已检 \(checked)/\(queue.count)）"
+                : report.conclusion.title
+        } else {
+            conclusion = "未检测"
+        }
+        return "\(readiness) · 队列 \(queue.count)"
+            + "（待 \(waitingCount) · 完成 \(doneCount)）"
+            + " · 检测：\(conclusion)"
+    }
+
     var body: some View {
         NavigationStack {
             GeometryReader { outerGeo in
@@ -330,6 +373,9 @@ struct DecryptView: View {
                         .frame(width: 440)
                         VStack(spacing: 16) {
                             contentCard.entrance(appeared, delay: 0.16, reduceMotion: reduceMotion)
+                            if picked != nil {
+                                integrityCard
+                            }
                             if queue.count > 1 {
                                 queueCard
                             }
@@ -348,6 +394,9 @@ struct DecryptView: View {
                     modePicker
                     statusCard.entrance(appeared, delay: 0.08, reduceMotion: reduceMotion)
                     contentCard.entrance(appeared, delay: 0.16, reduceMotion: reduceMotion)
+                    if picked != nil {
+                        integrityCard
+                    }
                     if queue.count > 1 {
                         queueCard
                     }
@@ -424,6 +473,9 @@ struct DecryptView: View {
                     }
             }
             .tint(accent)
+            .onChange(of: shellStatusText, initial: true) { _, text in
+                if shellStatus != text { shellStatus = text }
+            }
             .navigationTitle("")
             .onAppear {
                 isVisible = true
@@ -1159,6 +1211,232 @@ Color.sdBackground
         )
     }
 
+    // MARK: - 存档损坏检测卡片
+
+    /// 结论颜色：完好/明文祖母绿，有警告琥珀，截断/损坏/不是
+    /// 存档包橙色，旧版加密/格式不支持琥珀。全部语义色，
+    /// 深浅跟随系统；显式 Color. 前缀避免推断歧义。
+    private func integrityConclusionColor(
+        _ report: DecryptEngine.IntegrityReport
+    ) -> Color {
+        switch report.conclusion {
+        case .intactEncrypted, .plain:
+            return report.hasWarning ? Color.sdAmber : Color.sdEmerald
+        case .truncated, .corrupted, .notArchive:
+            return Color.orange
+        case .oldEncryption, .unsupported:
+            return Color.sdAmber
+        }
+    }
+
+    private func integrityStatusStyle(
+        _ status: DecryptEngine.IntegrityReport.ItemStatus
+    ) -> (icon: String, color: Color, text: String) {
+        switch status {
+        case .passed:
+            return ("checkmark.circle.fill", Color.sdEmerald, "通过")
+        case .failed:
+            return ("xmark.circle.fill", Color.orange, "失败")
+        case .warning:
+            return ("exclamationmark.triangle.fill", Color.sdAmber, "警告")
+        }
+    }
+
+    private var integrityCheckDisabled: Bool {
+        isCheckingIntegrity || isRunning || isPicking || isCleaning
+            || isConfirmingCleanup || presentationLocked
+    }
+
+    /// 损坏检测结果卡：首个文件逐项详情 + 结论 + 建议；
+    /// 多文件时每个文件都已逐个检测，卡内附队列汇总，
+    /// 移除首个后下一个文件的详情自动顶上。
+    private var integrityCard: some View {
+        let report = queue.first?.integrity
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("存档损坏检测", systemImage: "checkmark.shield")
+                    .font(.headline)
+                Spacer()
+                if isCheckingIntegrity {
+                    ProgressView()
+                } else if let report {
+                    Text(report.conclusion.title)
+                        .font(.caption.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(integrityConclusionColor(report))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            integrityConclusionColor(report).opacity(0.14),
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule().stroke(
+                                integrityConclusionColor(report)
+                                    .opacity(0.4),
+                                lineWidth: 1
+                            )
+                        )
+                } else {
+                    Text("未检测")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Color.secondary.opacity(0.14), in: Capsule()
+                        )
+                }
+            }
+
+            if let report {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(report.conclusion.title)
+                        .font(.subheadline.bold())
+                        .foregroundStyle(integrityConclusionColor(report))
+                    Text(report.suggestion)
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Divider().overlay(Color.primary.opacity(0.08))
+                ForEach(report.items) { item in
+                    integrityItemRow(item)
+                }
+                if queue.count > 1 {
+                    Divider().overlay(Color.primary.opacity(0.08))
+                    Text("队列检测汇总（逐个检测，上方详情为首个文件）")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color.secondary)
+                    ForEach(queue) { item in
+                        HStack(spacing: 8) {
+                            Text(item.file.name)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer()
+                            if let itemReport = item.integrity {
+                                Text(itemReport.conclusion.title)
+                                    .font(.caption.bold())
+                                    .lineLimit(1)
+                                    .foregroundStyle(
+                                        integrityConclusionColor(itemReport)
+                                    )
+                            } else {
+                                Text("未检测")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(autoIntegrityCheck
+                    ? "尚未检测。检测只读文件结构与关键条目，"
+                        + "不修改原文件。"
+                    : "自动检测已关闭（可在设置里打开）。手动检测"
+                        + "只读文件结构与关键条目，不修改原文件。")
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Text("只读检测，不修改原文件")
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                Spacer()
+                Button {
+                    runIntegrityCheck(recheckAll: report != nil)
+                } label: {
+                    Label(
+                        isCheckingIntegrity
+                            ? "检测中…"
+                            : (report == nil ? "检测存档损坏" : "重新检测"),
+                        systemImage: "stethoscope"
+                    )
+                    .font(.subheadline)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .disabled(integrityCheckDisabled)
+            }
+        }
+        .padding(16)
+        .background(
+            .ultraThinMaterial,
+            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.primary.opacity(0.09), lineWidth: 1)
+        )
+    }
+
+    private func integrityItemRow(
+        _ item: DecryptEngine.IntegrityReport.Item
+    ) -> some View {
+        let style = integrityStatusStyle(item.status)
+        return HStack(alignment: .top, spacing: 10) {
+            Image(systemName: style.icon)
+                .foregroundStyle(style.color)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(item.title)
+                        .font(.subheadline.bold())
+                        .lineLimit(1)
+                    Text(style.text)
+                        .font(.caption.bold())
+                        .foregroundStyle(style.color)
+                }
+                Text(item.detail)
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(
+            Color.primary.opacity(0.04),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "\(item.title)：\(style.text)。\(item.detail)"
+        )
+    }
+
+    /// 手动检测：后台逐个只读检测，结果按队列项 id 回填，
+    /// 检测期间移除的文件回填时找不到就丢弃，不串到别的文件。
+    /// recheckAll 为真时全部重检，否则只补未检测的。
+    private func runIntegrityCheck(recheckAll: Bool) {
+        guard !integrityCheckDisabled else { return }
+        var targets: [UUID: URL] = [:]
+        for item in queue where recheckAll || item.integrity == nil {
+            targets[item.id] = item.file.url
+        }
+        guard !targets.isEmpty else { return }
+        isCheckingIntegrity = true
+        Task {
+            let results = await Task.detached(
+                priority: .userInitiated
+            ) {
+                targets.mapValues { url in
+                    DecryptEngine.checkIntegrity(url: url)
+                }
+            }.value
+            for (id, report) in results {
+                if let index = queue.firstIndex(where: { $0.id == id }) {
+                    queue[index].integrity = report
+                }
+            }
+            isCheckingIntegrity = false
+        }
+    }
+
     // MARK: - 批量队列
 
     private var queueCard: some View {
@@ -1299,6 +1577,9 @@ Color.sdBackground
         switch item.status {
         case .waiting:
             if let reason = blockedReason(for: item) { return reason }
+            if let integrity = item.integrity {
+                return "等待处理 · 检测：\(integrity.conclusion.title)"
+            }
             return "等待处理"
         case .running: return mode == .decrypt ? "解密中…" : "加密中…"
         case .done(let url): return "完成 · \(url.lastPathComponent)"
@@ -1390,9 +1671,10 @@ Color.sdBackground
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .tint(accent)
+            // 主按钮统一绿色（地图画样式），不随加密模式变琥珀
+            .tint(Color.sdEmerald)
             .disabled(isCleaning || isConfirmingCleanup || isPicking || presentationLocked)
-            .shadow(color: accent.opacity(0.45), radius: 14, y: 4)
+            .shadow(color: Color.sdEmerald.opacity(0.45), radius: 14, y: 4)
         } else {
             PrimaryGlassButton(
                 title: isRunning
@@ -1413,7 +1695,7 @@ Color.sdBackground
             .disabled(queue.isEmpty || isPicking || isCleaning
                 || isConfirmingCleanup || blockedReason != nil || !hasRunnable
                 || customKeyInvalid || presentationLocked)
-            .shadow(color: accent.opacity(picked == nil ? 0 : 0.4), radius: 14, y: 4)
+            .shadow(color: Color.sdEmerald.opacity(picked == nil ? 0 : 0.4), radius: 14, y: 4)
         }
     }
 
@@ -1821,6 +2103,8 @@ Color.sdBackground
         }
         isPicking = true
         JobGate.picking = true
+        // 快照自动检测开关：复制期间去设置页改开关不影响本批口径
+        let runAutoIntegrityCheck = autoIntegrityCheck
         // 复制+扫描大存档可能耗时，放后台线程，避免界面卡死
         Task {
             let result: Result<[QueueItem], Error> =
@@ -1865,7 +2149,16 @@ Color.sdBackground
                                 if scoped { url.stopAccessingSecurityScopedResource() }
                                 let pickedFile = try DecryptEngine.inspect(url: copy)
                                 let scanResult = try? DecryptEngine.scan(url: copy)
-                                items.append(QueueItem(file: pickedFile, scan: scanResult))
+                                // 选文件后默认自动检测是否损坏（设置里
+                                // 可关）：逐个只读检测副本，不改原文件；
+                                // 结论只展示不拦截，用户仍可开始处理
+                                let integrity = runAutoIntegrityCheck
+                                    ? DecryptEngine.checkIntegrity(url: copy)
+                                    : nil
+                                items.append(QueueItem(
+                                    file: pickedFile, scan: scanResult,
+                                    integrity: integrity
+                                ))
                             } catch {
                                 // 不删 folder：复制成功但 inspect 失败时
                                 // 副本还在，删掉会让 reconcile 把「无法
@@ -1876,6 +2169,12 @@ Color.sdBackground
                                 let copySize = (try? copy.resourceValues(
                                     forKeys: [.fileSizeKey]
                                 ))?.fileSize.map(Int64.init) ?? 0
+                                // 复制/inspect 失败的副本也检测：能
+                                // 区分截断/不是存档包/无法读取，卡片
+                                // 给出原因而不是只有「无法识别」
+                                let integrity = runAutoIntegrityCheck
+                                    ? DecryptEngine.checkIntegrity(url: copy)
+                                    : nil
                                 items.append(QueueItem(
                                     file: PickedFile(
                                         url: copy,
@@ -1883,7 +2182,8 @@ Color.sdBackground
                                         size: copySize,
                                         kind: .unknown
                                     ),
-                                    scan: nil
+                                    scan: nil,
+                                    integrity: integrity
                                 ))
                             }
                         }
@@ -1981,6 +2281,7 @@ Color.sdBackground
         let runExportMcWorld = exportMcWorld
         let runNotify = notifyWhenDone
         let runKey = customKey
+        let runAutoIntegrityCheck = autoIntegrityCheck
         JobGate.running = true
         cancelRequested = false
         state = .running(step: "准备中…", progress: 0.05)
@@ -2015,6 +2316,28 @@ Color.sdBackground
                 if let reason = blockedReason(for: item) {
                     queue[index].status = .blocked(reason)
                     continue
+                }
+                // 开始处理前补检：选文件时开关关着、之后才打开的，
+                // 处理前默认自动检测一次；结论只展示不拦截，
+                // 真正处理时引擎仍会完整校验
+                if runAutoIntegrityCheck, item.integrity == nil {
+                    state = .running(
+                        step: total > 1
+                            ? "（\(index + 1)/\(total)）正在检查存档是否损坏…"
+                            : "正在检查存档是否损坏…",
+                        progress: Double(index) / Double(total)
+                    )
+                    let itemURL = item.file.url
+                    let report = await Task.detached(
+                        priority: .userInitiated
+                    ) {
+                        DecryptEngine.checkIntegrity(url: itemURL)
+                    }.value
+                    if queue.indices.contains(index),
+                       queue[index].id == item.id {
+                        queue[index].integrity = report
+                    }
+                    if cancelRequested || Task.isCancelled { break }
                 }
                 queue[index].status = .running
                 let base = Double(index) / Double(total)
@@ -2136,7 +2459,8 @@ Color.sdBackground
 }
 
 /// 官方按钮样式：iOS 26 用 .glassProminent（Liquid Glass），
-/// 旧系统用 .borderedProminent。
+/// 旧系统用 .borderedProminent。主按钮统一绿色 Color.sdEmerald
+/// （地图画样式，深浅跟随系统），不随解密/加密模式变色。
 struct PrimaryGlassButton: View {
     let title: String
     let action: () -> Void
@@ -2151,6 +2475,7 @@ struct PrimaryGlassButton: View {
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
+            .tint(Color.sdEmerald)
         } else {
             Button(action: action) {
                 Text(title)
@@ -2160,6 +2485,7 @@ struct PrimaryGlassButton: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
+            .tint(Color.sdEmerald)
         }
     }
 }

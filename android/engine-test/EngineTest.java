@@ -66,6 +66,30 @@ public class EngineTest {
         out.closeEntry();
     }
 
+    static void writeStored(ZipOutputStream out, String name, byte[] data)
+            throws Exception {
+        ZipEntry entry = new ZipEntry(name);
+        entry.setMethod(ZipEntry.STORED);
+        entry.setSize(data.length);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(data);
+        entry.setCrc(crc.getValue());
+        out.putNextEntry(entry);
+        out.write(data);
+        out.closeEntry();
+    }
+
+    static int indexOf(byte[] haystack, byte[] needle) {
+        outer:
+        for (int i = 0; i + needle.length <= haystack.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) continue outer;
+            }
+            return i;
+        }
+        return -1;
+    }
+
     public static void main(String[] args) throws Exception {
         File dir = Files.createTempDirectory("engine-test").toFile();
         File outDir = new File(dir, "out");
@@ -170,6 +194,69 @@ public class EngineTest {
         }
         expectError(() -> SaveDecryptEngine.scan(caseWorlds),
                 "case-variant worlds ambiguous");
+
+        // 6.9) 完整性检测：明文/加密/截断/非存档/CRC 损坏/旧魔数，且只读
+        var plainReport = SaveDecryptEngine.checkIntegrity(plain);
+        check(plainReport.verdict == SaveDecryptEngine.Verdict.PLAIN,
+                "integrity plain verdict, got " + plainReport.verdict);
+        check(plainReport.items.size() == 8, "integrity 8 items");
+        var encReport = SaveDecryptEngine.checkIntegrity(enc.output);
+        check(encReport.verdict == SaveDecryptEngine.Verdict.OK_DECRYPTABLE,
+                "integrity encrypted verdict, got " + encReport.verdict);
+        check(encReport.items.stream().allMatch(
+                i -> i.status == SaveDecryptEngine.CheckStatus.PASS),
+                "integrity encrypted all pass");
+
+        byte[] encBytes = Files.readAllBytes(enc.output.toPath());
+        File truncatedFile = new File(dir, "truncated.zip");
+        Files.write(truncatedFile.toPath(),
+                java.util.Arrays.copyOf(encBytes, encBytes.length / 2));
+        check(SaveDecryptEngine.checkIntegrity(truncatedFile).verdict
+                        == SaveDecryptEngine.Verdict.TRUNCATED,
+                "integrity truncated verdict");
+
+        File textFile = new File(dir, "note.txt");
+        Files.writeString(textFile.toPath(), "not a zip at all");
+        check(SaveDecryptEngine.checkIntegrity(textFile).verdict
+                        == SaveDecryptEngine.Verdict.NOT_A_SAVE,
+                "integrity not-zip verdict");
+        check(SaveDecryptEngine.checkIntegrity(notSave).verdict
+                        == SaveDecryptEngine.Verdict.NOT_A_SAVE,
+                "integrity plain-zip-not-save verdict");
+        check(SaveDecryptEngine.checkIntegrity(oldSave).verdict
+                        == SaveDecryptEngine.Verdict.OLD_ENCRYPTED,
+                "integrity old-magic verdict");
+
+        // STORED 条目翻转数据字节 -> CRC 不符 -> 真损坏
+        File storedSave = new File(dir, "stored.zip");
+        byte[] marker = "CRC-MARKER-DATA-0123456789".getBytes(StandardCharsets.UTF_8);
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(storedSave))) {
+            writeStored(out, "level.dat", "level-data-1234567890".getBytes(StandardCharsets.UTF_8));
+            writeStored(out, "db/CURRENT", "MANIFEST-000006\n".getBytes(StandardCharsets.UTF_8));
+            writeStored(out, "db/MANIFEST-000006", marker);
+        }
+        check(SaveDecryptEngine.checkIntegrity(storedSave).verdict
+                        == SaveDecryptEngine.Verdict.PLAIN,
+                "integrity stored plain verdict");
+        byte[] storedBytes = Files.readAllBytes(storedSave.toPath());
+        int markerAt = indexOf(storedBytes, marker);
+        check(markerAt > 0, "stored marker located");
+        storedBytes[markerAt] ^= 0xFF;
+        File corruptSave = new File(dir, "corrupt.zip");
+        Files.write(corruptSave.toPath(), storedBytes);
+        var corruptReport = SaveDecryptEngine.checkIntegrity(corruptSave);
+        check(corruptReport.verdict == SaveDecryptEngine.Verdict.DAMAGED,
+                "integrity crc-corrupt verdict, got " + corruptReport.verdict);
+        check(corruptReport.items.get(2).status
+                        == SaveDecryptEngine.CheckStatus.FAIL,
+                "integrity crc item fails");
+
+        // 只读：检测前后文件字节不变
+        byte[] beforeCheck = Files.readAllBytes(enc.output.toPath());
+        SaveDecryptEngine.checkIntegrity(enc.output);
+        check(java.util.Arrays.equals(beforeCheck,
+                        Files.readAllBytes(enc.output.toPath())),
+                "integrity check is read-only");
 
         // 7) 真实样本往返（可选参数）
         if (args.length > 0) {

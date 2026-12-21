@@ -17,9 +17,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,6 +41,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
@@ -43,10 +50,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -67,10 +70,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationCompat
@@ -89,6 +103,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     private val incomingUris = mutableStateListOf<Uri>()
@@ -169,6 +184,9 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
     var notifyWhenDone by remember {
         mutableStateOf(prefs.getBoolean("option.notifyWhenDone", false))
     }
+    var autoIntegrityCheck by remember {
+        mutableStateOf(prefs.getBoolean("option.autoIntegrityCheck", true))
+    }
     val queue = remember { mutableStateListOf<QueueItem>() }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var processing by remember { mutableStateOf(false) }
@@ -201,6 +219,11 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
     fun setNotify(value: Boolean) {
         notifyWhenDone = value
         prefs.edit().putBoolean("option.notifyWhenDone", value).apply()
+    }
+
+    fun setAutoIntegrityCheck(value: Boolean) {
+        autoIntegrityCheck = value
+        prefs.edit().putBoolean("option.autoIntegrityCheck", value).apply()
     }
 
     val notifyPermissionLauncher = rememberLauncherForActivityResult(
@@ -280,26 +303,60 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
     }
 
     fun scanItem(item: QueueItem) {
+        // 选文件后默认自动做完整性检测（设置里可关）；检测只读不改原文件。
+        // scanned 等扫描+检测都完才置位，开始按钮在此之前保持禁用。
+        val autoCheck = autoIntegrityCheck
+        item.integrityChecking = autoCheck
         scope.launch(Dispatchers.IO) {
+            var scan: SaveDecryptEngine.Scan? = null
+            var scanFailure: String? = null
             try {
-                val scan = SaveDecryptEngine.scan(item.stagedFile)
-                withContext(Dispatchers.Main) {
-                    item.worldName = scan.worldName
-                    item.encrypted = scan.encrypted
-                    item.oldEncrypted = scan.oldEncrypted
-                    item.plain = scan.plain
-                    item.totalFiles = scan.totalFiles
-                    item.keyText = scan.keyText
-                    item.hasDb = scan.hasDb
-                    item.currentEncrypted = scan.currentEncrypted
-                    item.encryptable = scan.encryptable
-                    item.scanned = true
-                }
+                scan = SaveDecryptEngine.scan(item.stagedFile)
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    item.scanError = e.message ?: "无法识别这个文件"
-                    item.scanned = true
+                scanFailure = e.message ?: "无法识别这个文件"
+            }
+            // 扫描失败时更要检测：逐项报告能说明到底坏在哪
+            val report = if (autoCheck) {
+                try {
+                    SaveDecryptEngine.checkIntegrity(item.stagedFile)
+                } catch (_: Exception) {
+                    null
                 }
+            } else null
+            val scanned = scan
+            withContext(Dispatchers.Main) {
+                if (scanned != null) {
+                    item.worldName = scanned.worldName
+                    item.encrypted = scanned.encrypted
+                    item.oldEncrypted = scanned.oldEncrypted
+                    item.plain = scanned.plain
+                    item.totalFiles = scanned.totalFiles
+                    item.keyText = scanned.keyText
+                    item.hasDb = scanned.hasDb
+                    item.currentEncrypted = scanned.currentEncrypted
+                    item.encryptable = scanned.encryptable
+                } else {
+                    item.scanError = scanFailure
+                }
+                if (report != null) item.integrity = report
+                item.integrityChecking = false
+                item.scanned = true
+            }
+        }
+    }
+
+    fun checkIntegrityItem(item: QueueItem) {
+        if (item.integrityChecking || processing || picking) return
+        item.integrityChecking = true
+        scope.launch(Dispatchers.IO) {
+            val report = try {
+                SaveDecryptEngine.checkIntegrity(item.stagedFile)
+            } catch (_: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main) {
+                if (report != null) item.integrity = report
+                item.integrityChecking = false
             }
         }
     }
@@ -594,10 +651,32 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
         else SaveDecryptEngine.Mode.DECRYPT
         val keySnapshot = keyInput
         val mcWorldSnapshot = exportMcWorld
+        val autoCheckSnapshot = autoIntegrityCheck
         processJob = scope.launch {
             val doneFiles = mutableListOf<File>()
             val failures = mutableListOf<Pair<String, String>>()
             try {
+                // 开始处理前补检测：自动检测开着但还没报告的项
+                // （如选文件时关着、之后才打开）先逐项检查再处理
+                if (autoCheckSnapshot) {
+                    for (item in pending) {
+                        coroutineContext.ensureActive()
+                        if (item.integrity != null) continue
+                        progressStage = "正在检查存档是否损坏…"
+                        item.integrityChecking = true
+                        try {
+                            item.integrity = withContext(Dispatchers.IO) {
+                                SaveDecryptEngine.checkIntegrity(item.stagedFile)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // 检测异常不拦处理，引擎本身还会再校验
+                        } finally {
+                            item.integrityChecking = false
+                        }
+                    }
+                }
                 pending.forEachIndexed { index, item ->
                     coroutineContext.ensureActive()
                     item.state = ItemState.RUNNING
@@ -818,16 +897,29 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
         onKeyChange = { keyInput = it },
         onExportChange = { setExport(it) },
         onNotifyChange = { onNotifyChange(it) },
+        onCheckIntegrity = { checkIntegrityItem(it) },
     )
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         PixelBackground()
-        BoxWithConstraints(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
-        ) {
-            val tablet = maxWidth >= 840.dp
-            // 840–1080 只两栏（导航+主栏，队列回主栏），避免中栏被挤压
-            val wide = maxWidth >= 1080.dp
+        // 地图画式窗口面板：圆形窗口按钮 + 胶囊菜单 + 底部状态栏，
+        // 面板在安全区内容内可拖动/缩放；内部手机单栏、平板两/三栏不变。
+        WindowPanel(
+            tab = tab,
+            onTabChange = { tab = it },
+            queue = queue,
+            selected = selected,
+            encryptMode = encryptMode,
+            processing = processing,
+            picking = picking,
+            cleaning = cleaning,
+            progressFraction = progressFraction,
+            progressStage = progressStage,
+            autoIntegrityCheck = autoIntegrityCheck,
+            appVersionText = appVersionText,
+            modifier = Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) { tablet, wide ->
             if (tablet) {
                 Row(Modifier.fillMaxSize()) {
                     Column(
@@ -884,6 +976,10 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                             },
                             onExportChange = { setExport(it) },
                             onNotifyChange = { onNotifyChange(it) },
+                            autoIntegrityCheck = autoIntegrityCheck,
+                            onAutoIntegrityCheckChange = {
+                                setAutoIntegrityCheck(it)
+                            },
                             onCleanupAll = { onDone ->
                                 requestCleanupAll(onDone)
                             },
@@ -900,54 +996,32 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                     }
                 }
             } else {
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    bottomBar = {
-                        NavigationBar(containerColor = CardBg) {
-                            navItems().forEachIndexed { index, (label, icon) ->
-                                NavigationBarItem(
-                                    selected = tab == index,
-                                    onClick = { tab = index },
-                                    icon = { Icon(icon, label) },
-                                    label = { Text(label) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = accent,
-                                        selectedTextColor = accent,
-                                        unselectedIconColor = TextSub,
-                                        unselectedTextColor = TextSub,
-                                        indicatorColor = accent.copy(alpha = 0.16f),
-                                    ),
-                                )
-                            }
-                        }
+                MainPane(
+                    tab, queue, selected, encryptMode, keyInput,
+                    exportMcWorld, notifyWhenDone, processing, picking,
+                    progressFraction, progressStage, showQueue = true,
+                    history = history, cb = cb, busy = processing || picking || cleaning ||
+                        queue.any { !it.scanned },
+                    onSaveHistory = { file -> launchSaver(file) },
+                    onShareHistory = { shareFiles(listOf(it)) },
+                    onDeleteHistory = { records ->
+                        deleteHistoryRecords(context, history, records, scope,
+                        queue.mapNotNull { it.resultFile } +
+                            (pendingAutoShare ?: emptyList()))
                     },
-                ) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding)) {
-                        MainPane(
-                            tab, queue, selected, encryptMode, keyInput,
-                            exportMcWorld, notifyWhenDone, processing, picking,
-                            progressFraction, progressStage, showQueue = true,
-                            history = history, cb = cb, busy = processing || picking || cleaning ||
-                                queue.any { !it.scanned },
-                            onSaveHistory = { file -> launchSaver(file) },
-                            onShareHistory = { shareFiles(listOf(it)) },
-                            onDeleteHistory = { records ->
-                                deleteHistoryRecords(context, history, records, scope,
-                                queue.mapNotNull { it.resultFile } +
-                                    (pendingAutoShare ?: emptyList()))
-                            },
-                            onExportChange = { setExport(it) },
-                            onNotifyChange = { onNotifyChange(it) },
-                            onCleanupAll = { onDone ->
-                                requestCleanupAll(onDone)
-                            },
-                            onClearTemp = { onDone ->
-                                requestClearTemp(onDone)
-                            },
-                        )
-                    }
-                }
+                    onExportChange = { setExport(it) },
+                    onNotifyChange = { onNotifyChange(it) },
+                    autoIntegrityCheck = autoIntegrityCheck,
+                    onAutoIntegrityCheckChange = {
+                        setAutoIntegrityCheck(it)
+                    },
+                    onCleanupAll = { onDone ->
+                        requestCleanupAll(onDone)
+                    },
+                    onClearTemp = { onDone ->
+                        requestClearTemp(onDone)
+                    },
+                )
             }
         }
 
@@ -1013,6 +1087,394 @@ private fun navItems(): List<Pair<String, ImageVector>> = listOf(
     "设置" to Icons.Filled.Settings,
 )
 
+// ---------- 地图画式窗口面板 ----------
+// 圆形窗口按钮（− 收起/展开、□ 复位、× 回解密页或关闭面板）+
+// 胶囊菜单 + 底部状态栏；拖标题栏移动、拖右下角缩放、双击标题栏复位。
+// offset/size 用状态保存，位移走 graphicsLayer、尺寸走 layout 测量阶段
+// 读取，拖动时只重绘/重排面板层，不重组内部两/三栏内容。
+private const val PANEL_UNSET = -1f
+
+@Composable
+private fun WindowPanel(
+    tab: Int,
+    onTabChange: (Int) -> Unit,
+    queue: List<QueueItem>,
+    selected: QueueItem?,
+    encryptMode: Boolean,
+    processing: Boolean,
+    picking: Boolean,
+    cleaning: Boolean,
+    progressFraction: Float,
+    progressStage: String,
+    autoIntegrityCheck: Boolean,
+    appVersionText: String,
+    modifier: Modifier = Modifier,
+    content: @Composable (tablet: Boolean, wide: Boolean) -> Unit,
+) {
+    val offsetX = rememberSaveable { mutableFloatStateOf(PANEL_UNSET) }
+    val offsetY = rememberSaveable { mutableFloatStateOf(PANEL_UNSET) }
+    val sizeW = rememberSaveable { mutableFloatStateOf(PANEL_UNSET) }
+    val sizeH = rememberSaveable { mutableFloatStateOf(PANEL_UNSET) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    var closed by rememberSaveable { mutableStateOf(false) }
+
+    fun resetPanel() {
+        offsetX.floatValue = PANEL_UNSET
+        offsetY.floatValue = PANEL_UNSET
+        sizeW.floatValue = PANEL_UNSET
+        sizeH.floatValue = PANEL_UNSET
+        collapsed = false
+        closed = false
+    }
+
+    BoxWithConstraints(modifier) {
+        val tablet = maxWidth >= 840.dp
+        val wide = maxWidth >= 1080.dp
+        val boundsW = maxWidth.toPx()
+        val boundsH = maxHeight.toPx()
+        val marginPx = (if (tablet) 14.dp else 10.dp).toPx()
+        val titleBarPx = 52.dp.toPx()
+        val defaultW = (boundsW - marginPx * 2).coerceAtLeast(0f)
+        val defaultH = (boundsH - marginPx * 2).coerceAtLeast(0f)
+        // 最小尺寸：平板保留侧栏/右栏可读宽度，手机保证菜单与状态栏不挤爆；
+        // 小屏/横屏时最小值不超过默认尺寸，避免钳制区间倒置。
+        val minW = (when {
+            wide -> 920.dp
+            tablet -> 700.dp
+            else -> 300.dp
+        }).toPx().coerceAtMost(defaultW)
+        val minH = (if (tablet) 480.dp else 420.dp).toPx()
+            .coerceAtMost(defaultH)
+
+        // 以下 eff* 只在 graphicsLayer/layout/手势回调里读状态，
+        // 组合阶段不读，拖动不触发内部内容重组。
+        fun effW(): Float = if (sizeW.floatValue < 0f) defaultW
+            else sizeW.floatValue.coerceIn(minW, defaultW)
+        fun effH(): Float = if (sizeH.floatValue < 0f) defaultH
+            else sizeH.floatValue.coerceIn(minH, defaultH)
+        fun visibleH(): Float = if (collapsed) titleBarPx else effH()
+        fun effX(): Float = if (offsetX.floatValue < 0f) marginPx
+            else offsetX.floatValue
+                .coerceIn(0f, (boundsW - effW()).coerceAtLeast(0f))
+        fun effY(): Float = if (offsetY.floatValue < 0f) marginPx
+            else offsetY.floatValue
+                .coerceIn(0f, (boundsH - visibleH()).coerceAtLeast(0f))
+
+        if (closed) {
+            // × 关闭面板后的重开入口，面板状态（位置/尺寸）保留
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                AppIconImage(56.dp, Modifier.size(56.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("存档解密", color = TextMain, fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text("面板已关闭", color = TextSub, fontSize = 14.sp)
+                Spacer(Modifier.height(18.dp))
+                Box(
+                    Modifier.clip(CircleShape).background(Emerald)
+                        .clickable(onClickLabel = "打开面板",
+                            role = Role.Button) { closed = false }
+                        .padding(horizontal = 26.dp, vertical = 13.dp)
+                ) {
+                    Text("打开面板", color = OnAccent, fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold)
+                }
+            }
+            return@BoxWithConstraints
+        }
+
+        val dragModifier = Modifier
+            .pointerInput(boundsW, boundsH, marginPx, collapsed) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    if (offsetX.floatValue < 0f) offsetX.floatValue = marginPx
+                    if (offsetY.floatValue < 0f) offsetY.floatValue = marginPx
+                    offsetX.floatValue = (offsetX.floatValue + drag.x)
+                        .coerceIn(0f, (boundsW - effW()).coerceAtLeast(0f))
+                    offsetY.floatValue = (offsetY.floatValue + drag.y)
+                        .coerceIn(0f, (boundsH - visibleH()).coerceAtLeast(0f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { resetPanel() })
+            }
+        val resizeModifier = Modifier
+            .pointerInput(boundsW, boundsH, minW, minH) {
+                detectDragGestures { change, drag ->
+                    change.consume()
+                    if (sizeW.floatValue < 0f) sizeW.floatValue = effW()
+                    if (sizeH.floatValue < 0f) sizeH.floatValue = effH()
+                    // 右/下边缘不越出内容区，左上角位置不动
+                    val maxW = (boundsW - effX()).coerceAtLeast(minW)
+                    val maxH = (boundsH - effY()).coerceAtLeast(minH)
+                    sizeW.floatValue = (sizeW.floatValue + drag.x)
+                        .coerceIn(minW, maxW)
+                    sizeH.floatValue = (sizeH.floatValue + drag.y)
+                        .coerceIn(minH, maxH)
+                }
+            }
+
+        Box(
+            Modifier
+                .graphicsLayer {
+                    translationX = effX()
+                    translationY = effY()
+                }
+                .layout { measurable, _ ->
+                    val w = effW().roundToInt().coerceAtLeast(0)
+                    val h = visibleH().roundToInt().coerceAtLeast(0)
+                    val placeable = measurable.measure(
+                        Constraints.fixed(w, h)
+                    )
+                    layout(w, h) { placeable.place(0, 0) }
+                }
+                .shadow(18.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .background(Bg)
+                .border(1.dp, TextMain.copy(alpha = 0.14f),
+                    RoundedCornerShape(20.dp))
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                // 标题栏：圆形窗口按钮 + 可拖标题区 +（平板）胶囊菜单
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp)
+                        .background(CardBg2)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WindowButton("−", Amber, 17,
+                        if (collapsed) "展开面板" else "收起面板") {
+                        collapsed = !collapsed
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    WindowButton("□", Emerald, 13, "复位面板") {
+                        resetPanel()
+                    }
+                    Spacer(Modifier.width(2.dp))
+                    WindowButton("×", Danger, 17,
+                        if (tab != 0) "回到解密页" else "关闭面板") {
+                        if (tab != 0) onTabChange(0) else closed = true
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .then(dragModifier),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("存档解密", color = TextMain, fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
+                        if (tablet) {
+                            Text(" · 网易 Minecraft 存档解密工具",
+                                color = TextSub, fontSize = 13.sp, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (!tablet) {
+                            Text("v$appVersionText", color = TextSub,
+                                fontSize = 12.sp, maxLines = 1,
+                                modifier = Modifier.padding(end = 4.dp))
+                        }
+                    }
+                    if (tablet) {
+                        CapsuleMenu(tab, onTabChange, fillWidth = false)
+                    }
+                }
+                if (!collapsed) {
+                    if (!tablet) {
+                        // 手机胶囊菜单栏：标题栏下横排三胶囊
+                        Box(
+                            Modifier.fillMaxWidth().background(CardBg2)
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            CapsuleMenu(tab, onTabChange, fillWidth = true)
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        content(tablet, wide)
+                    }
+                    PanelStatusBar(
+                        queue, selected, encryptMode, processing, picking,
+                        cleaning, progressFraction, progressStage,
+                        autoIntegrityCheck,
+                    )
+                }
+            }
+            if (!collapsed) {
+                // 右下角缩放把手，叠在状态栏右端上方
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(38.dp)
+                        .semantics { contentDescription = "拖动缩放面板" }
+                        .then(resizeModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(20.dp)) {
+                        val grip = TextSub.copy(alpha = 0.75f)
+                        for (i in 0..2) {
+                            val inset = (i * 6).dp.toPx()
+                            drawLine(
+                                color = grip,
+                                start = Offset(size.width - inset, size.height),
+                                end = Offset(size.width, size.height - inset),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindowButton(
+    glyph: String,
+    color: Color,
+    glyphSize: Int,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(36.dp)
+            .clickable(onClickLabel = description,
+                role = Role.Button) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(28.dp).clip(CircleShape)
+                .background(color.copy(alpha = 0.16f))
+                .border(1.dp, color.copy(alpha = 0.55f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(glyph, color = color, fontSize = glyphSize.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+/** 胶囊菜单栏：解密 / 记录 / 设置横排，选中为绿色胶囊。 */
+@Composable
+private fun CapsuleMenu(
+    tab: Int,
+    onTabChange: (Int) -> Unit,
+    fillWidth: Boolean,
+) {
+    Row(
+        Modifier.then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .clip(CircleShape)
+            .background(CardBg)
+            .border(1.dp, TextMain.copy(alpha = 0.12f), CircleShape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        navItems().forEachIndexed { index, (label, icon) ->
+            val active = tab == index
+            Row(
+                Modifier.then(
+                    if (fillWidth) Modifier.weight(1f) else Modifier
+                )
+                    .clip(CircleShape)
+                    .background(if (active) Emerald else Color.Transparent)
+                    .selectable(selected = active, role = Role.Tab) {
+                        onTabChange(index)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null,
+                    tint = if (active) OnAccent else TextSub,
+                    modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(label,
+                    color = if (active) OnAccent else TextSub,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1)
+            }
+        }
+    }
+}
+
+/** 底部状态栏：就绪/忙碌状态 · 队列计数 · 选中项检测结论。 */
+@Composable
+private fun PanelStatusBar(
+    queue: List<QueueItem>,
+    selected: QueueItem?,
+    encryptMode: Boolean,
+    processing: Boolean,
+    picking: Boolean,
+    cleaning: Boolean,
+    progressFraction: Float,
+    progressStage: String,
+    autoIntegrityCheck: Boolean,
+) {
+    val scanning = queue.any { !it.scanned }
+    val checking = queue.any { it.integrityChecking }
+    val done = queue.count { it.state == ItemState.DONE }
+    val waiting = queue.count { it.state == ItemState.WAITING }
+    val busy = processing || picking || cleaning || scanning || checking
+    val stateText = when {
+        processing -> {
+            val pct = (progressFraction.coerceIn(0f, 1f) * 100).toInt()
+            if (progressStage.isEmpty()) "处理中 $pct%"
+            else "处理中 $pct% · $progressStage"
+        }
+        picking -> "正在读取存档…"
+        cleaning -> "正在清理…"
+        checking -> "正在检测存档是否损坏…"
+        scanning -> "正在扫描存档…"
+        queue.isEmpty() -> "就绪 · 等待选择存档"
+        done > 0 && waiting == 0 -> "就绪 · 处理完成"
+        else -> if (encryptMode) "就绪 · 可以加密" else "就绪 · 可以解密"
+    }
+    val queueText = if (queue.isEmpty()) "队列空"
+        else "队列 ${queue.size} · 完成 $done · 待处理 $waiting"
+    val report = selected?.integrity
+    val integrityText = when {
+        selected == null -> "检测：未选存档"
+        selected.integrityChecking -> "检测：进行中…"
+        report != null -> "检测：${report.verdictTitle}"
+        !autoIntegrityCheck -> "检测：自动已关"
+        else -> "检测：未检测"
+    }
+    val integrityColor = when {
+        selected?.integrityChecking == true -> Amber
+        report == null -> TextSub
+        report.verdict == SaveDecryptEngine.Verdict.OK_DECRYPTABLE ||
+            report.verdict == SaveDecryptEngine.Verdict.PLAIN -> Emerald
+        report.verdict == SaveDecryptEngine.Verdict.OLD_ENCRYPTED -> Orange
+        else -> Danger
+    }
+    Row(
+        Modifier.fillMaxWidth().height(36.dp).background(CardBg2)
+            .padding(start = 12.dp, end = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(8.dp).clip(CircleShape)
+                .background(if (busy) Amber else Emerald)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(stateText, color = TextMain, fontSize = 13.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.2f))
+        Text(queueText, color = TextSub, fontSize = 12.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp))
+        Text(integrityText, color = integrityColor, fontSize = 12.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
+    }
+}
+
 @Composable
 private fun MainPane(
     tab: Int,
@@ -1034,6 +1496,8 @@ private fun MainPane(
     onDeleteHistory: (List<HistoryRecord>) -> Unit,
     onExportChange: (Boolean) -> Unit,
     onNotifyChange: (Boolean) -> Unit,
+    autoIntegrityCheck: Boolean,
+    onAutoIntegrityCheckChange: (Boolean) -> Unit,
     onCleanupAll: (onDone: (String) -> Unit) -> Unit,
     onClearTemp: (onDone: (String) -> Unit) -> Unit,
     busy: Boolean = false,
@@ -1042,12 +1506,13 @@ private fun MainPane(
         0 -> DecryptPane(
             queue, selected, encryptMode, keyInput, exportMcWorld,
             notifyWhenDone, processing, picking, progress, progressStage,
-            showQueue, cb,
+            showQueue, autoIntegrityCheck, cb,
         )
         1 -> HistoryPane(history, onSaveHistory, onShareHistory, onDeleteHistory,
             deleteEnabled = !busy)
         else -> SettingsPane(
             exportMcWorld, onExportChange, notifyWhenDone, onNotifyChange,
+            autoIntegrityCheck, onAutoIntegrityCheckChange,
             busy, onCleanupAll, onClearTemp,
         )
     }
