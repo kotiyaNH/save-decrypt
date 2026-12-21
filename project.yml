@@ -1,0 +1,63 @@
+name: SaveDecrypt
+options:
+  bundleIdPrefix: ci.kz.kotiya
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  SaveDecrypt:
+    type: application
+    platform: iOS
+    sources:
+      - Sources/SaveDecrypt
+    preBuildScripts:
+      - name: Decode Icons
+        script: sh "$SRCROOT/scripts/decode-icons.sh"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ci.kz.kotiya.savedecrypt
+        MARKETING_VERSION: "0.6.29"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.9"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UILaunchStoryboardName: ""
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+    info:
+      path: Sources/SaveDecrypt/Info.plist
+      properties:
+        CFBundleDisplayName: 存档解密
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations:
+          - zh-Hans
+          - en
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchStoryboardName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Minecraft 存档
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.zip-archive
+              - ci.kz.kotiya.mcworld
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: ci.kz.kotiya.mcworld
+            UTTypeDescription: Minecraft 世界存档
+            UTTypeConformsTo:
+              - public.zip-archive
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - mcworld
