@@ -2,7 +2,7 @@
 
 网易版我的世界存档解密/加密，安卓原生（Kotlin + Compose Material 3），与 iOS 版同仓。
 
-- 包名 `ci.kz.kotiya.savedecrypt`，v0.1.1，固定签名（密钥 base64 存 `signing/`，每版同一把，覆盖安装不冲突；v0.1.0 是 CI 现生成签名，装 v0.1.1 前需先卸载旧版一次）
+- 包名 `ci.kz.kotiya.savedecrypt`，固定签名（密钥经 GitHub Actions Secrets 注入，不入仓库；每版同一把，覆盖安装不冲突）
 - 平板（≥840dp）三栏：左导航 / 中存档队列 / 右存档信息；手机单栏 + 底部导航
 - 功能对齐 iOS v0.6.28：解密/加密双模式、批量多选队列、存档信息预览、加密扫描、
   密钥提取与复制、自定义/默认密钥加密回写、记录搜索、存储管理、
@@ -30,3 +30,7 @@ v0.1.1 起界面与功能照 iOS v0.6.28 全搬：开屏动画、加密琥珀色
 
 - 解密原理与上游工具：Jerbvsjhs / NeteaseMcDencrypter（GPL-3.0）
 - 安卓原版作者：重炮林杰
+
+## 许可证
+
+GPL-3.0，见仓库根目录 [LICENSE](../LICENSE)；第三方组件声明见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

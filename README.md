@@ -12,3 +12,13 @@
 ## 致谢
 
 感谢上游项目 [NeteaseMcDencrypter](https://github.com/Jerbvsjhs/NeteaseMcDencrypter)（作者 Jerbvsjhs，GPL-3.0）的开源工作，以及安卓版「网易存档解密」作者重炮林杰。本应用为独立实现，功能上与其对齐：解密、加密、密钥提取、加密扫描。
+
+## 许可证
+
+本项目以 [GNU General Public License v3.0](LICENSE) 开源。你可以自由使用、复制、修改和分发，但分发修改版时必须同样以 GPL-3.0 开源并提供源代码。
+
+第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 声明
+
+本应用与网易、Mojang 及 Microsoft 无关，未获其背书。Minecraft 是 Mojang Synergies AB 的商标，此处仅用于说明工具处理的文件格式。存档文件全程在本机处理，不会上传到任何服务器；使用前请备份原存档。
