@@ -226,7 +226,11 @@ enum ZipArchive {
                 || slashName.hasSuffix("/.")
                 || slashName.hasSuffix("/..")
                 || slashName == "." || slashName == ".."
-            let name = normalizedPath(rawName)
+            // ".." 逃出根目录直接拒绝（与安卓 normalizePath 对齐），
+            // 不能静默截断到根把越界条目当正常文件
+            guard let name = normalizedPath(rawName) else {
+                throw ZipError.invalidEntryName
+            }
             offset += 46 + nameLength + extraLength + commentLength
             // 目录形条目（尾斜杠/./.. 或规范化后为空）带正文时不能静默丢弃，
             // 那是一份会被吞掉的文件内容，明确报错让用户重新打包
@@ -603,8 +607,8 @@ enum ZipArchive {
             }
             // 防目录穿越并与读取端用同一套规范化（含反斜杠分隔），
             // 保证写出的路径与识别世界结构时看到的路径一致
-            let safeName = ZipArchive.normalizedPath(name)
-            guard !safeName.isEmpty,
+            guard let safeName = ZipArchive.normalizedPath(name),
+                  !safeName.isEmpty,
                   !usedNames.contains(normalizedFileNameKey(safeName)) else {
                 throw ZipError.invalidEntryName
             }
@@ -718,15 +722,17 @@ enum ZipArchive {
     // MARK: - Helpers
 
     /// 路径规范化：反斜杠转正斜杠，去掉空成分与 "."，".." 词法上消去
-    /// 上一级（到根为止，不越界）。规范路径原样返回。
-    fileprivate static func normalizedPath(_ raw: String) -> String {
+    /// 上一级；".." 逃出根目录返回 nil 由调用方拒绝（与安卓对齐），
+    /// 不能静默截断到根。规范路径原样返回。
+    fileprivate static func normalizedPath(_ raw: String) -> String? {
         var parts: [String] = []
         for part in raw.replacingOccurrences(of: "\\", with: "/")
             .split(separator: "/") {
             if part == "." {
                 continue
             } else if part == ".." {
-                if !parts.isEmpty { parts.removeLast() }
+                if parts.isEmpty { return nil }
+                parts.removeLast()
             } else {
                 parts.append(String(part))
             }

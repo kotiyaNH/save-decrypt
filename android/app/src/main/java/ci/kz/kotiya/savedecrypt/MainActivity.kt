@@ -220,7 +220,7 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
     }
 
     fun shareFiles(files: List<File>) {
-        if (files.isEmpty()) return
+        if (files.isEmpty() || shareOpen) return
         try {
             val uris = ArrayList(files.map {
                 FileProvider.getUriForFile(
@@ -253,6 +253,7 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
     }
 
     fun shareKey(key: String) {
+        if (shareOpen) return
         try {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -294,6 +295,10 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
     // addUris 与 drainPendingExternal 互递归，本地函数不能前向引用，先声明后赋值
     lateinit var drainPendingExternal: () -> Unit
 
+    // 清理/选文件收尾后排空暂存：先排 pendingAdds，再排外部文件。
+    // 与 addUris 互递归，本地函数不能前向引用，先声明后赋值。
+    lateinit var drainPendingAddsOrExternal: () -> Unit
+
     // 选文件默认替换旧队列（分享面板开着才追加），同文件去重
     fun addUris(uris: List<Uri>, replace: Boolean) {
         if (uris.isEmpty()) return
@@ -304,6 +309,7 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
         }
         picking = true
         scope.launch {
+            try {
             val existingKeys = queue.map { it.sourceKey }.toMutableSet()
             val newItems = mutableListOf<QueueItem>()
             var readFailed = 0
@@ -339,22 +345,34 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
             queue.addAll(deduped)
             deduped.lastOrNull()?.let { selectedId = it.id }
             deduped.forEach { scanItem(it) }
-            picking = false
             if (skippedDuplicates > 0) {
                 Toast.makeText(context, "已跳过 $skippedDuplicates 个重复文件",
                     Toast.LENGTH_SHORT).show()
-            }
-            // 排队的选文件与外部文件依次排水，不能无限期搁置
-            if (pendingAdds.isNotEmpty()) {
-                val next = pendingAdds.removeAt(0)
-                addUris(next.first, next.second)
-            } else {
-                drainPendingExternal()
             }
             if (readFailed > 0) {
                 Toast.makeText(context, "有 $readFailed 个文件读取失败",
                     Toast.LENGTH_SHORT).show()
             }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(context, "读取存档失败：${e.message}",
+                    Toast.LENGTH_LONG).show()
+            } finally {
+                // 无论成功失败都复位并排水，暂存的选文件/外部
+                // 文件不能因一次异常无限期搁置
+                picking = false
+                drainPendingAddsOrExternal()
+            }
+        }
+    }
+
+    drainPendingAddsOrExternal = {
+        if (pendingAdds.isNotEmpty() && !picking && !cleaning) {
+            val next = pendingAdds.removeAt(0)
+            addUris(next.first, next.second)
+        } else {
+            drainPendingExternal()
         }
     }
 
@@ -448,13 +466,30 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
         if (uri != null && source != null) {
             scope.launch(Dispatchers.IO) {
                 try {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        source.inputStream().use { it.copyTo(out) }
+                    if (!source.isFile) {
+                        throw IllegalStateException("结果文件已不在本机")
+                    }
+                    val expected = source.length()
+                    // 空流/打不开一律判失败，不能把空文件报「已保存」
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("无法打开保存目标")
+                    val written = out.use { output ->
+                        source.inputStream().use { it.copyTo(output) }
+                    }
+                    if (written != expected) {
+                        throw IllegalStateException(
+                            "写入字节数不符（$written/$expected）")
                     }
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
+                    // 写入失败删掉 SAF 建的目标文件，不留半成品
+                    try {
+                        android.provider.DocumentsContract.deleteDocument(
+                            context.contentResolver, uri)
+                    } catch (_: Exception) {
+                    }
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, "保存失败：${e.message}",
                             Toast.LENGTH_LONG).show()
@@ -466,6 +501,8 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
 
     fun sendDoneNotification(modeEncrypt: Boolean, doneFiles: List<File>,
                              failedCount: Int, cancelled: Boolean = false) {
+        // 通知失败不能吞掉收尾（分享/排水在调用点之后）
+        try {
         if (!notifyWhenDone) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
@@ -489,16 +526,47 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
             else -> "成功 ${doneFiles.size} 个，失败 $failedCount 个"
         }
         val notification = NotificationCompat.Builder(context, "done")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .build()
         manager.notify(1001, notification)
+        } catch (_: Exception) {
+            // 通知发不出去不影响结果与后续收尾
+        }
+    }
+
+    /** 加一条历史并截 500：被淘汰记录的结果文件若无其他引用
+     *  （剩余历史/队列/待分享）一并删除，不留孤儿占空间。 */
+    fun addHistory(record: HistoryRecord) {
+        history.add(0, record)
+        val evicted = mutableListOf<HistoryRecord>()
+        while (history.size > 500) {
+            evicted.add(history.removeAt(history.lastIndex))
+        }
+        val snapshot = history.toList()
+        val protectedPaths = (queue.mapNotNull { it.resultFile } +
+            (pendingAutoShare ?: emptyList()))
+            .map { it.canonicalPath }.toSet()
+        scope.launch(Dispatchers.IO) {
+            saveHistory(context, snapshot)
+            for (old in evicted) {
+                val file = verifiedResultFile(context, old) ?: continue
+                val canonical = file.canonicalPath
+                val shared = snapshot.any {
+                    it.resultPath.isNotEmpty() &&
+                        File(it.resultPath).canonicalPath == canonical
+                } || canonical in protectedPaths
+                if (!shared) file.delete()
+            }
+        }
     }
 
     fun startProcessing() {
-        if (processing || cleaning || picking) return
+        // 扫描未完不开始：结论没出来前不能先跑已扫完的
+        if (processing || cleaning || picking ||
+            queue.any { !it.scanned }) return
         val modeEncrypt = encryptMode
         val pending = queue.filter {
             (it.state == ItemState.WAITING || it.state == ItemState.FAILED ||
@@ -543,8 +611,7 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                         if (result.keyText != null) item.keyText = result.keyText
                         if (result.worldName != null) item.worldName = result.worldName
                         doneFiles.add(result.output)
-                        history.add(
-                            0,
+                        addHistory(
                             HistoryRecord(
                                 id = UUID.randomUUID().toString(),
                                 sourceName = item.displayName,
@@ -558,9 +625,6 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                                 timeMillis = System.currentTimeMillis(),
                             ),
                         )
-                        while (history.size > 500) history.removeAt(history.lastIndex)
-                        val snapshot = history.toList()
-                        scope.launch(Dispatchers.IO) { saveHistory(context, snapshot) }
                     } catch (e: CancellationException) {
                         item.state = ItemState.CANCELLED
                         throw e
@@ -568,8 +632,7 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                         item.error = e.message ?: "处理失败"
                         item.state = ItemState.FAILED
                         failures.add(item.displayName to (e.message ?: "处理失败"))
-                        history.add(
-                            0,
+                        addHistory(
                             HistoryRecord(
                                 id = UUID.randomUUID().toString(),
                                 sourceName = item.displayName,
@@ -583,9 +646,6 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                                 timeMillis = System.currentTimeMillis(),
                             ),
                         )
-                        while (history.size > 500) history.removeAt(history.lastIndex)
-                        val snapshot = history.toList()
-                        scope.launch(Dispatchers.IO) { saveHistory(context, snapshot) }
                     }
                 }
             } catch (_: CancellationException) {
@@ -617,18 +677,105 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
         }
     }
 
+    // 启动清扫引擎 .tmp 残留（进程被杀/取消遗留），不碰结果文件
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            resultsDir(context).listFiles()?.forEach {
+                if (it.name.startsWith(".tmp-")) it.delete()
+            }
+        }
+    }
+
+    fun launchSaver(file: File) {
+        if (saverOpen || pickerOpen || shareOpen) return
+        pendingSavePath = file.absolutePath
+        saverOpen = true
+        try {
+            saver.launch(file.name)
+        } catch (e: Exception) {
+            saverOpen = false
+            pendingSavePath = null
+            Toast.makeText(context, "打不开保存面板：${e.message}",
+                Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun requestCleanupAll(onDone: (String) -> Unit) {
+        if (cleaning || processing || picking ||
+            queue.any { !it.scanned }) {
+            // 如实报忙碌，不能假装清理完成
+            onDone("正在处理、扫描或选择存档，未清理，请稍后再试。")
+            return
+        }
+        cleaning = true
+        val snapshot = queue.toList()
+        cleanupAll(context, snapshot, scope) { message ->
+            try {
+                // 清理已执行（哪怕部分失败）队列副本已不可靠，一并移除
+                queue.removeAll(snapshot)
+                if (queue.none { it.id == selectedId }) {
+                    selectedId = queue.lastOrNull()?.id
+                }
+                onDone(message)
+            } finally {
+                cleaning = false
+                drainPendingAddsOrExternal()
+            }
+        }
+    }
+
+    fun requestClearTemp(onDone: (String) -> Unit) {
+        if (cleaning || processing || picking ||
+            queue.any { !it.scanned }) {
+            onDone("正在处理、扫描或选择存档，临时文件未清理。")
+            return
+        }
+        cleaning = true
+        val snapshot = queue.toList()
+        scope.launch {
+            var message = "临时文件已清理"
+            try {
+                withContext(Dispatchers.IO) { clearTemp(context, snapshot) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = "临时文件清理失败：${e.message}"
+            } finally {
+                cleaning = false
+                onDone(message)
+                drainPendingAddsOrExternal()
+            }
+        }
+    }
+
     val selected = queue.firstOrNull { it.id == selectedId } ?: queue.lastOrNull()
     val accent = if (encryptMode) Amber else Emerald
+    val appVersionText = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0)
+                .versionName ?: "未知"
+        } catch (_: Exception) {
+            "未知"
+        }
+    }
 
     val cb = DecryptCallbacks(
         onPick = {
-            pickerOpen = true
-            picker.launch(
-                arrayOf(
-                    "application/zip", "application/x-zip-compressed",
-                    "application/octet-stream", "*/*",
-                )
-            )
+            if (!pickerOpen && !saverOpen && !shareOpen) {
+                pickerOpen = true
+                try {
+                    picker.launch(
+                        arrayOf(
+                            "application/zip", "application/x-zip-compressed",
+                            "application/octet-stream", "*/*",
+                        )
+                    )
+                } catch (e: Exception) {
+                    pickerOpen = false
+                    Toast.makeText(context, "打不开文件选择器：${e.message}",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
         },
         onStart = { startProcessing() },
         onCancel = {
@@ -636,21 +783,23 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
             processJob?.cancel()
         },
         onRemove = { item ->
-            queue.remove(item)
-            scope.launch(Dispatchers.IO) { item.stagedFile.delete() }
+            if (queue.none { !it.scanned }) {
+                queue.remove(item)
+                scope.launch(Dispatchers.IO) { item.stagedFile.delete() }
+            }
         },
         onRemoveAll = {
-            val old = queue.toList()
-            queue.clear()
-            selectedId = null
-            scope.launch(Dispatchers.IO) { old.forEach { it.stagedFile.delete() } }
+            if (queue.none { !it.scanned }) {
+                val old = queue.toList()
+                queue.clear()
+                selectedId = null
+                scope.launch(Dispatchers.IO) {
+                    old.forEach { it.stagedFile.delete() }
+                }
+            }
         },
         onSelect = { selectedId = it },
-        onSaveResult = { file ->
-            pendingSavePath = file.absolutePath
-            saverOpen = true
-            saver.launch(file.name)
-        },
+        onSaveResult = { file -> launchSaver(file) },
         onShareResults = { shareFiles(it) },
         onShareKey = { shareKey(it) },
         onModeChange = { encryptMode = it },
@@ -705,19 +854,16 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                             Spacer(Modifier.height(8.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        Text("v0.1.2 安卓", color = TextSub, fontSize = 13.sp)
+                        Text("v$appVersionText 安卓", color = TextSub, fontSize = 13.sp)
                     }
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         MainPane(
                             tab, queue, selected, encryptMode, keyInput,
                             exportMcWorld, notifyWhenDone, processing, picking,
                             progressFraction, progressStage, showQueue = !wide,
-                            history = history, cb = cb, busy = processing || picking || cleaning,
-                            onSaveHistory = { file ->
-                                pendingSavePath = file.absolutePath
-                                saverOpen = true
-                                saver.launch(file.name)
-                            },
+                            history = history, cb = cb, busy = processing || picking || cleaning ||
+                                queue.any { !it.scanned },
+                            onSaveHistory = { file -> launchSaver(file) },
                             onShareHistory = { shareFiles(listOf(it)) },
                             onDeleteHistory = { records ->
                                 deleteHistoryRecords(context, history, records, scope,
@@ -727,35 +873,10 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                             onExportChange = { setExport(it) },
                             onNotifyChange = { onNotifyChange(it) },
                             onCleanupAll = { onDone ->
-                                if (!cleaning && !processing && !picking) {
-                                    cleaning = true
-                                    val snapshot = queue.toList()
-                                    cleanupAll(context, snapshot, scope) { message ->
-                                        queue.removeAll(snapshot)
-                                        if (queue.none { it.id == selectedId }) {
-                                            selectedId = queue.lastOrNull()?.id
-                                        }
-                                        cleaning = false
-                                        onDone(message)
-                                        drainPendingExternal()
-                                    }
-                                }
+                                requestCleanupAll(onDone)
                             },
                             onClearTemp = { onDone ->
-                                if (!cleaning && !processing && !picking) {
-                                    cleaning = true
-                                    val snapshot = queue.toList()
-                                    scope.launch(Dispatchers.IO) {
-                                        clearTemp(context, snapshot)
-                                        withContext(Dispatchers.Main) {
-                                            cleaning = false
-                                            onDone()
-                                            drainPendingExternal()
-                                        }
-                                    }
-                                } else {
-                                    onDone()
-                                }
+                                requestClearTemp(onDone)
                             },
                         )
                     }
@@ -795,12 +916,9 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                             tab, queue, selected, encryptMode, keyInput,
                             exportMcWorld, notifyWhenDone, processing, picking,
                             progressFraction, progressStage, showQueue = true,
-                            history = history, cb = cb, busy = processing || picking || cleaning,
-                            onSaveHistory = { file ->
-                                pendingSavePath = file.absolutePath
-                                saverOpen = true
-                                saver.launch(file.name)
-                            },
+                            history = history, cb = cb, busy = processing || picking || cleaning ||
+                                queue.any { !it.scanned },
+                            onSaveHistory = { file -> launchSaver(file) },
                             onShareHistory = { shareFiles(listOf(it)) },
                             onDeleteHistory = { records ->
                                 deleteHistoryRecords(context, history, records, scope,
@@ -810,35 +928,10 @@ private fun AppRoot(incomingUris: List<Uri>, clearIncoming: () -> Unit) {
                             onExportChange = { setExport(it) },
                             onNotifyChange = { onNotifyChange(it) },
                             onCleanupAll = { onDone ->
-                                if (!cleaning && !processing && !picking) {
-                                    cleaning = true
-                                    val snapshot = queue.toList()
-                                    cleanupAll(context, snapshot, scope) { message ->
-                                        queue.removeAll(snapshot)
-                                        if (queue.none { it.id == selectedId }) {
-                                            selectedId = queue.lastOrNull()?.id
-                                        }
-                                        cleaning = false
-                                        onDone(message)
-                                        drainPendingExternal()
-                                    }
-                                }
+                                requestCleanupAll(onDone)
                             },
                             onClearTemp = { onDone ->
-                                if (!cleaning && !processing && !picking) {
-                                    cleaning = true
-                                    val snapshot = queue.toList()
-                                    scope.launch(Dispatchers.IO) {
-                                        clearTemp(context, snapshot)
-                                        withContext(Dispatchers.Main) {
-                                            cleaning = false
-                                            onDone()
-                                            drainPendingExternal()
-                                        }
-                                    }
-                                } else {
-                                    onDone()
-                                }
+                                requestClearTemp(onDone)
                             },
                         )
                     }
@@ -930,7 +1023,7 @@ private fun MainPane(
     onExportChange: (Boolean) -> Unit,
     onNotifyChange: (Boolean) -> Unit,
     onCleanupAll: (onDone: (String) -> Unit) -> Unit,
-    onClearTemp: (onDone: () -> Unit) -> Unit,
+    onClearTemp: (onDone: (String) -> Unit) -> Unit,
     busy: Boolean = false,
 ) {
     when (tab) {
@@ -958,13 +1051,14 @@ private fun deleteHistoryRecords(
     val ids = records.map { it.id }.toSet()
     val existing = history.filter { ids.contains(it.id) }
     history.removeAll { ids.contains(it.id) }
-    saveHistory(context, history)
+    val snapshot = history.toList()
     scope.launch(Dispatchers.IO) {
+        saveHistory(context, snapshot)
         for (record in existing) {
-            val file = verifiedResultFile(record) ?: continue
+            val file = verifiedResultFile(context, record) ?: continue
             // 另一条记录/队列/待分享还引用同一结果文件时不删（比完整路径）
             val canonical = file.canonicalPath
-            val shared = history.any {
+            val shared = snapshot.any {
                 it.resultPath.isNotEmpty() &&
                     File(it.resultPath).canonicalPath == canonical
             } || protectedFiles.any { it.canonicalPath == canonical }
@@ -991,18 +1085,32 @@ private fun cleanupAll(
     onDone: (String) -> Unit,
 ) {
     scope.launch(Dispatchers.IO) {
-        val resultsBytes = dirSize(resultsDir(context))
-        val stagingBytes = dirSize(stagingDir(context)) + dirSize(context.cacheDir)
-        resultsDir(context).listFiles()?.forEach { it.deleteRecursively() }
-        stagingDir(context).listFiles()?.forEach { it.deleteRecursively() }
-        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-        withContext(Dispatchers.Main) {
-            onDone(
+        val message = try {
+            val resultsBytes = dirSize(resultsDir(context))
+            val stagingBytes =
+                dirSize(stagingDir(context)) + dirSize(context.cacheDir)
+            var failed = 0
+            resultsDir(context).listFiles()?.forEach {
+                if (!it.deleteRecursively()) failed++
+            }
+            stagingDir(context).listFiles()?.forEach {
+                if (!it.deleteRecursively()) failed++
+            }
+            context.cacheDir.listFiles()?.forEach {
+                if (!it.deleteRecursively()) failed++
+            }
+            if (failed > 0) {
+                "清理未完全成功：有 $failed 项没删掉，" +
+                    "其余已清理。历史记录保留，原始存档不受影响。"
+            } else {
                 "已清理结果文件 ${formatSize(resultsBytes)}、" +
                     "待处理副本 ${formatSize(stagingBytes)}。" +
                     "历史记录保留，原始存档不受影响。"
-            )
+            }
+        } catch (e: Exception) {
+            "清理失败：${e.message}。历史记录保留，原始存档不受影响。"
         }
+        withContext(Dispatchers.Main) { onDone(message) }
     }
 }
 
@@ -1021,7 +1129,8 @@ private fun copyToStaging(context: Context, uri: Uri): QueueItem? {
                 }
             }
         }
-        var safeName = name.replace(Regex("[/\\\\]"), "_")
+        var safeName = name.replace(Regex("[/\\\\:*?\"<>|\u0000-\u001F\u007F]"), "_")
+            .trimEnd(' ', '.')
         // 按字节截断保留扩展名，避免超 255 字节必失败
         while (safeName.toByteArray(Charsets.UTF_8).size > 200 &&
             safeName.length > 1
@@ -1042,7 +1151,14 @@ private fun copyToStaging(context: Context, uri: Uri): QueueItem? {
         )
         stagedRef = staged
         val crc = java.util.zip.CRC32()
-        context.contentResolver.openInputStream(uri)?.use { input ->
+        var copied = 0L
+        // 空流判失败：打不开或一个字节都读不到不能当成功入队
+        val inputStream = context.contentResolver.openInputStream(uri)
+            ?: run {
+                staged.delete()
+                return null
+            }
+        inputStream.use { input ->
             staged.outputStream().use { output ->
                 val buf = ByteArray(64 * 1024)
                 while (true) {
@@ -1050,13 +1166,15 @@ private fun copyToStaging(context: Context, uri: Uri): QueueItem? {
                     if (n <= 0) break
                     crc.update(buf, 0, n)
                     output.write(buf, 0, n)
+                    copied += n
                 }
             }
-        } ?: run {
+        }
+        if (copied == 0L || (size > 0 && copied != size)) {
             staged.delete()
             return null
         }
-        if (size <= 0) size = staged.length()
+        if (size <= 0) size = copied
         val kind = detectKind(staged)
         QueueItem(
             id = UUID.randomUUID().toString(),

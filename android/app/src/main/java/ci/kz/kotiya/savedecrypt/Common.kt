@@ -33,10 +33,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -147,10 +150,16 @@ fun blockedReason(item: QueueItem, encryptMode: Boolean): String? {
 
 fun loadHistory(context: Context): MutableList<HistoryRecord> {
     val prefs = context.getSharedPreferences("history", Context.MODE_PRIVATE)
-    val text = prefs.getString("records", "[]") ?: "[]"
+    // 类型被写坏（ClassCastException 等）不能让启动直接崩
+    val text = try {
+        prefs.getString("records", "[]") ?: "[]"
+    } catch (_: Exception) {
+        "[]"
+    }
     val list = mutableListOf<HistoryRecord>()
     val seen = mutableSetOf<String>()
     fun addFrom(obj: JSONObject) {
+        if (list.size >= 500) return // 与保存上限一致，载入也截 500
         val id = obj.optString("id")
         if (id.isEmpty() || !seen.add(id)) return
         list.add(
@@ -194,7 +203,14 @@ fun loadHistory(context: Context): MutableList<HistoryRecord> {
     return list
 }
 
-fun saveHistory(context: Context, records: List<HistoryRecord>) {
+private val historySaveMutex = Mutex()
+
+/** 历史保存串行化：并发保存不能互相覆盖，commit 同步落盘不丢。 */
+suspend fun saveHistory(context: Context, records: List<HistoryRecord>) {
+    historySaveMutex.withLock { saveHistoryLocked(context, records) }
+}
+
+private fun saveHistoryLocked(context: Context, records: List<HistoryRecord>) {
     val array = JSONArray()
     for (record in records.take(500)) {
         val obj = JSONObject()
@@ -211,18 +227,23 @@ fun saveHistory(context: Context, records: List<HistoryRecord>) {
         array.put(obj)
     }
     context.getSharedPreferences("history", Context.MODE_PRIVATE)
-        .edit().putString("records", array.toString()).apply()
+        .edit().putString("records", array.toString()).commit()
 }
 
-/** 结果文件核对：还在、是普通文件（非符号链接）、大小与记录相符。 */
-fun verifiedResultFile(record: HistoryRecord): File? {
+/** 结果文件核对：还在、是普通文件（非符号链接）、大小与记录相符，
+ *  且 canonical 路径确实位于应用「解密结果」目录内（前缀带分隔符
+ *  边界，同前缀的兄弟目录不能冒充；记录被篡改指向外部时拒绝
+ *  分享/删除）。 */
+fun verifiedResultFile(context: Context, record: HistoryRecord): File? {
     if (record.resultPath.isEmpty()) return null
     val file = File(record.resultPath)
     if (!file.isFile) return null
     if (Files.isSymbolicLink(file.toPath())) return null
-    // 结果只应位于应用「解密结果」目录，记录被篡改指向外部时拒绝分享/删除
-    val parent = file.canonicalFile.parentFile
-    if (parent == null || parent.name != "解密结果") return null
+    val resultsCanonical = resultsDir(context).canonicalPath
+    val fileCanonical = file.canonicalPath
+    if (!fileCanonical.startsWith(resultsCanonical + File.separator)) return null
+    // 结果文件只应直接位于结果目录下，子目录里的同名文件不是结果
+    if (File(fileCanonical).parent != resultsCanonical) return null
     if (record.resultSize > 0 && file.length() != record.resultSize) return null
     return file
 }
@@ -300,7 +321,8 @@ fun StatusChip(text: String, color: Color) {
             .border(1.dp, color.copy(alpha = 0.4f), CircleShape)
             .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

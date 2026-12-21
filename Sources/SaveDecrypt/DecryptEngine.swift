@@ -84,7 +84,13 @@ enum DecryptEngine {
     }
 
     static func inspect(url: URL) throws -> PickedFile {
-        let values = try url.resourceValues(forKeys: [.fileSizeKey, .nameKey])
+        let values = try url.resourceValues(
+            forKeys: [.fileSizeKey, .nameKey, .isRegularFileKey, .isDirectoryKey]
+        )
+        // 只认普通文件：目录/符号链接不是存档，明确拒绝
+        guard values.isRegularFile == true, values.isDirectory != true else {
+            throw EngineError.notWorldSave
+        }
         let size = Int64(values.fileSize ?? 0)
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }

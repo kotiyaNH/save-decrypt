@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,9 +49,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsPane(
@@ -58,27 +65,34 @@ fun SettingsPane(
     onNotifyChange: (Boolean) -> Unit,
     processing: Boolean,
     onCleanupAll: (onDone: (String) -> Unit) -> Unit,
-    onClearTemp: (onDone: () -> Unit) -> Unit,
+    onClearTemp: (onDone: (String) -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var confirmCleanup by remember { mutableStateOf(false) }
     var cleanupResult by remember { mutableStateOf<String?>(null) }
-    val resultsSize = remember(refresh) { dirSize(resultsDir(context)) }
-    val stagingSize = remember(refresh) {
-        dirSize(stagingDir(context)) + dirSize(context.cacheDir)
+    // 占用统计遍历目录树，放 IO 线程，不能在组合里同步扫
+    var resultsSize by remember { mutableStateOf<Long?>(null) }
+    var stagingSize by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(refresh) {
+        val (results, staging) = withContext(Dispatchers.IO) {
+            dirSize(resultsDir(context)) to
+                (dirSize(stagingDir(context)) + dirSize(context.cacheDir))
+        }
+        resultsSize = results
+        stagingSize = staging
     }
     val versionText = remember {
         try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                ?: "0.1.2"
+                ?: "未知"
         } catch (_: Exception) {
-            "0.1.2"
+            "未知"
         }
     }
 
     Column(
-        Modifier.fillMaxSize().padding(20.dp)
+        Modifier.fillMaxSize().imePadding().padding(20.dp)
             .verticalScroll(rememberScrollState())
     ) {
         Text("设置", color = TextMain, fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -89,13 +103,16 @@ fun SettingsPane(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIconImage(56.dp, Modifier.size(56.dp))
                 Spacer(Modifier.width(14.dp))
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text("存档解密", color = TextMain, fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold)
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                     Text("网易 Minecraft 存档解密工具", color = TextSub,
-                        fontSize = 13.sp)
+                        fontSize = 13.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                     Text("版本 $versionText · 全部在本机处理", color = TextSub,
-                        fontSize = 13.sp)
+                        fontSize = 13.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -121,13 +138,15 @@ fun SettingsPane(
         Spacer(Modifier.height(22.dp))
 
         SettingsSection("存储管理") {
-            StorageRow("解密结果占用", formatSize(resultsSize))
+            StorageRow("解密结果占用",
+                resultsSize?.let { formatSize(it) } ?: "计算中…")
             DividerLine()
-            StorageRow("待处理占用", formatSize(stagingSize))
+            StorageRow("待处理占用",
+                stagingSize?.let { formatSize(it) } ?: "计算中…")
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
                 onClick = { confirmCleanup = true },
-                enabled = !processing,
+                enabled = !processing && resultsSize != null,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(14.dp),
             ) {
@@ -138,9 +157,9 @@ fun SettingsPane(
             Spacer(Modifier.height(8.dp))
             TextButton(
                 onClick = {
-                    onClearTemp {
+                    onClearTemp { message ->
                         refresh++
-                        Toast.makeText(context, "临时文件已清理",
+                        Toast.makeText(context, message,
                             Toast.LENGTH_SHORT).show()
                     }
                 },
@@ -153,7 +172,7 @@ fun SettingsPane(
             )
             if (processing) {
                 Spacer(Modifier.height(6.dp))
-                Text("正在处理存档，清理暂时不可用。", color = Orange, fontSize = 13.sp)
+                Text("正在处理或扫描存档，清理暂时不可用。", color = Orange, fontSize = 13.sp)
             }
         }
         Spacer(Modifier.height(22.dp))
@@ -162,15 +181,15 @@ fun SettingsPane(
             StorageRow("当前版本", versionText)
             Spacer(Modifier.height(8.dp))
             Text(
-                "仓库是私有的，未登录的 GitHub 接口读不到发布信息，" +
-                    "所以这里不做假的自动检查。点下面链接登录后看最新正式版。",
+                "仓库已公开，点下面链接看最新正式版；" +
+                    "这里不做假的自动检查。",
                 color = TextSub, fontSize = 13.sp,
             )
             DividerLine()
             LinkRow(
                 icon = Icons.Filled.SystemUpdate,
                 title = "查看最新正式版",
-                subtitle = "GitHub Releases（需登录）",
+                subtitle = "GitHub Releases",
                 url = "https://github.com/kotiyaNH/save-decrypt/releases",
             )
         }
@@ -217,8 +236,8 @@ fun SettingsPane(
             title = { Text("清理全部结果文件？", color = TextMain) },
             text = {
                 Text(
-                    "将删除解密结果（${formatSize(resultsSize)}）和待处理副本" +
-                        "（${formatSize(stagingSize)}），历史记录保留，" +
+                    "将删除解密结果（${formatSize(resultsSize ?: 0)}）和待处理副本" +
+                        "（${formatSize(stagingSize ?: 0)}），历史记录保留，" +
                         "原始存档不受影响。",
                     color = TextSub,
                 )
@@ -244,7 +263,12 @@ fun SettingsPane(
         AlertDialog(
             onDismissRequest = { cleanupResult = null },
             containerColor = CardBg2,
-            title = { Text("清理完成", color = TextMain) },
+            title = {
+                Text(
+                    if (result.startsWith("已清理")) "清理完成" else "清理未完成",
+                    color = TextMain,
+                )
+            },
             text = { Text(result, color = TextSub) },
             confirmButton = {
                 TextButton(onClick = { cleanupResult = null }) {
@@ -287,16 +311,22 @@ private fun SettingSwitchRow(
     enabled: Boolean = true,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .toggleable(
+                value = checked, enabled = enabled, role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = Emerald, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
         Text(title, color = TextMain, fontSize = 16.sp,
-            modifier = Modifier.weight(1f))
+            modifier = Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.Black,
@@ -315,8 +345,10 @@ private fun StorageRow(label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = TextMain, fontSize = 16.sp,
-            modifier = Modifier.weight(1f))
-        Text(value, color = TextSub, fontSize = 15.sp)
+            modifier = Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        Text(value, color = TextSub, fontSize = 15.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -338,8 +370,10 @@ private fun LinkRow(icon: ImageVector, title: String, subtitle: String, url: Str
         Icon(icon, null, tint = Emerald, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = TextMain, fontSize = 16.sp)
-            Text(subtitle, color = TextSub, fontSize = 13.sp)
+            Text(title, color = TextMain, fontSize = 16.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = TextSub, fontSize = 13.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Filled.ChevronRight, null, tint = TextSub)
     }

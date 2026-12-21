@@ -51,7 +51,7 @@ struct SettingsView: View {
     /// 版本号读 Bundle，避免发版时改了工程版本、这里还显示旧号。
     private var versionText: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-            as? String ?? "0.6.29"
+            as? String ?? "未知"
     }
 
     /// 从分享菜单/AirDrop「拷贝到本应用」时系统把副本放这里，
@@ -86,9 +86,13 @@ struct SettingsView: View {
                             Text("网易 Minecraft 存档解密工具")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                             Text("版本 \(versionText) · 全部在本机处理")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                         }
                     }
                     .padding(.vertical, 6)
@@ -157,6 +161,25 @@ struct SettingsView: View {
                               systemImage: "trash")
                     }
                     .disabled(isCleaning || isRefreshingCleanup)
+                // 确认框锚在清理按钮上，iPad 上弹出位置跟随按钮
+                    .confirmationDialog(
+                    "清理全部结果文件？",
+                    isPresented: $showingCleanupConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("清理", role: .destructive) {
+                        cleanupAccepted = true
+                        Task { await cleanupStorage() }
+                    }
+                    Button("取消", role: .cancel) {
+                        JobGate.confirmingCleanup = false
+                        NotificationCenter.default.post(
+                            name: .cleanupConfirmEnded, object: nil
+                        )
+                    }
+                } message: {
+                    Text(cleanupConfirmMessage)
+                }
                     Text("清理只删 App 里的结果文件、待处理副本和外部打开时留下的副本，不碰「文件」里的原始存档；历史记录会保留，但结果文件将无法再分享。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -164,14 +187,14 @@ struct SettingsView: View {
 
                 Section("检查更新") {
                     LabeledContent("当前版本", value: versionText)
-                    Text("仓库是私有的，未登录的 GitHub 接口读不到发布信息，所以这里不做假的自动检查。点下面链接登录后看最新正式版。")
+                    Text("仓库已公开，点下面链接看最新正式版；这里不做假的自动检查。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     linkRow(
                         title: "查看最新正式版",
-                        subtitle: "GitHub Releases（需登录）",
+                        subtitle: "GitHub Releases",
                         systemImage: "arrow.down.circle",
-                        url: "https://github.com/kotiyaNH/save-decrypt-ios/releases"
+                        url: "https://github.com/kotiyaNH/save-decrypt/releases"
                     )
                 }
 
@@ -184,9 +207,9 @@ struct SettingsView: View {
                     )
                     linkRow(
                         title: "本应用 GitHub 仓库",
-                        subtitle: "kotiyaNH/save-decrypt-ios",
+                        subtitle: "kotiyaNH/save-decrypt",
                         systemImage: "chevron.left.forwardslash.chevron.right",
-                        url: "https://github.com/kotiyaNH/save-decrypt-ios"
+                        url: "https://github.com/kotiyaNH/save-decrypt"
                     )
                     linkRow(
                         title: "上游项目 NeteaseMcDencrypter",
@@ -264,24 +287,6 @@ struct SettingsView: View {
                 Button("好", role: .cancel) { cleanupMessage = nil }
             } message: {
                 Text(cleanupMessage ?? "")
-            }
-            .confirmationDialog(
-                "清理全部结果文件？",
-                isPresented: $showingCleanupConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("清理", role: .destructive) {
-                    cleanupAccepted = true
-                    Task { await cleanupStorage() }
-                }
-                Button("取消", role: .cancel) {
-                    JobGate.confirmingCleanup = false
-                    NotificationCenter.default.post(
-                        name: .cleanupConfirmEnded, object: nil
-                    )
-                }
-            } message: {
-                Text(cleanupConfirmMessage)
             }
             .onChange(of: showingCleanupConfirm) { _, showing in
                 // 点对话框外关闭不走取消按钮，闸门必须在这里放掉，
@@ -816,9 +821,13 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right")

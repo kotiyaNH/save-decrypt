@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +80,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,9 +126,15 @@ fun DecryptPane(
             blockedReason(it, encryptMode) == null
     }
     val keyInvalid = encryptMode && !isValidKeyText(keyInput)
-    val canStart = !processing && !picking && runnable && !keyInvalid
+    // 扫描未完闸门：任一项还在扫描就不能开始/移除，
+    // 不能让已扫完的先跑、未扫完的结论还没出来就被移除
+    val scanning = queue.any { !it.scanned }
+    val canStart = !processing && !picking && !scanning && runnable && !keyInvalid
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
+    Column(
+        Modifier.fillMaxSize().imePadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+    ) {
         LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -146,13 +156,14 @@ fun DecryptPane(
             item {
                 Entrance(180) {
                     ContentCard(queue, selected, encryptMode, exportMcWorld, accent,
-                        processing || picking, cb)
+                        processing || picking || scanning, cb)
                 }
             }
             if (showQueue && queue.isNotEmpty()) {
                 item {
                     Entrance(240) {
-                        QueueCard(queue, selected, encryptMode, accent, processing, cb)
+                        QueueCard(queue, selected, encryptMode, accent, processing, cb,
+                            removeEnabled = !scanning)
                     }
                 }
             }
@@ -191,7 +202,8 @@ fun DecryptPane(
                     ),
                 ) {
                     Text(exportButtonText(finished), fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold)
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Button(
@@ -206,7 +218,8 @@ fun DecryptPane(
                     ),
                 ) {
                     Text(startButtonText(queue, encryptMode), fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold)
+                        fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -267,7 +280,7 @@ private fun Header(accent: Color, disabled: Boolean, onPick: () -> Unit) {
             Text("存档解密", color = TextMain, fontSize = 22.sp,
                 fontWeight = FontWeight.Bold)
             Text("网易 Minecraft 存档解密工具", color = TextSub, fontSize = 14.sp,
-                maxLines = 1)
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("支持 .zip / .mcworld 存档", color = TextSub, fontSize = 12.sp)
         }
         IconButton(
@@ -300,7 +313,7 @@ private fun ModeSegmented(
         listOf(false to "解密", true to "加密").forEach { (isEncrypt, label) ->
             val active = encryptMode == isEncrypt
             Box(
-                Modifier.weight(1f).height(42.dp)
+                Modifier.weight(1f).height(48.dp)
                     .clip(RoundedCornerShape(11.dp))
                     .background(if (active) CardBg else Color.Transparent)
                     .border(
@@ -419,9 +432,11 @@ private fun StatusCard(
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = TextMain, fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold)
+                    fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(6.dp))
-                Text(detail, color = TextSub, fontSize = 14.sp)
+                Text(detail, color = TextSub, fontSize = 14.sp, maxLines = 3,
+                    overflow = TextOverflow.Ellipsis)
                 if (processing) {
                     Spacer(Modifier.height(10.dp))
                     LinearProgressIndicator(
@@ -450,7 +465,8 @@ private fun StatusCard(
 private fun StatItem(title: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(title, color = TextSub, fontSize = 12.sp)
-        Text(value, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -471,7 +487,8 @@ fun ContentCard(
                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (selected != null) {
                 Text(selected.displayName, color = accent, fontSize = 12.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -604,11 +621,13 @@ fun ContentCard(
                     Column(Modifier.weight(1f)) {
                         Text("存档密钥", color = TextMain, fontSize = 15.sp,
                             fontWeight = FontWeight.Bold)
-                        Text("$key · 点按复制", color = TextSub, fontSize = 12.sp)
+                        Text("$key · 点按复制", color = TextSub, fontSize = 12.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(
                         onClick = { cb.onShareKey(key) },
                         enabled = !disabled,
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(Icons.Filled.Share, "分享密钥", tint = accent)
                     }
@@ -618,6 +637,7 @@ fun ContentCard(
             TextButton(
                 onClick = cb.onRemoveAll,
                 enabled = !disabled,
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Filled.Delete, null, tint = Danger,
                     modifier = Modifier.size(19.dp))
@@ -658,8 +678,10 @@ private fun ContentRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = TextMain, fontSize = 15.sp,
-                fontWeight = FontWeight.Bold)
-            Text(detail, color = TextSub, fontSize = 12.sp)
+                fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text(detail, color = TextSub, fontSize = 12.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
         }
         StatusChip(chip, chipColor)
     }
@@ -673,6 +695,7 @@ fun QueueCard(
     accent: Color,
     processing: Boolean,
     cb: DecryptCallbacks,
+    removeEnabled: Boolean = true,
 ) {
     val finished = queue.filter { it.state == ItemState.DONE && it.resultFile != null }
     GlassCard {
@@ -680,9 +703,12 @@ fun QueueCard(
             Text("批量队列（${queue.size} 个）", color = TextMain, fontSize = 17.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (finished.isNotEmpty() && !processing) {
-                TextButton(onClick = {
-                    cb.onShareResults(finished.mapNotNull { it.resultFile })
-                }) {
+                TextButton(
+                    onClick = {
+                        cb.onShareResults(finished.mapNotNull { it.resultFile })
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Icon(Icons.Filled.Share, null, tint = accent,
                         modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(5.dp))
@@ -693,7 +719,7 @@ fun QueueCard(
         Spacer(Modifier.height(10.dp))
         queue.forEachIndexed { index, item ->
             QueueRow(item, item.id == selected?.id, encryptMode, accent,
-                processing, cb)
+                processing, cb, removeEnabled)
             if (index < queue.lastIndex) Spacer(Modifier.height(8.dp))
         }
     }
@@ -707,6 +733,7 @@ private fun QueueRow(
     accent: Color,
     processing: Boolean,
     cb: DecryptCallbacks,
+    removeEnabled: Boolean = true,
 ) {
     val blocked = if (item.state == ItemState.WAITING)
         blockedReason(item, encryptMode) else null
@@ -760,13 +787,15 @@ private fun QueueRow(
                     statusText,
                     color = if (item.state == ItemState.FAILED) Danger else TextSub,
                     fontSize = 13.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(formatSize(item.size), color = TextSub, fontSize = 13.sp)
             if (!processing) {
                 IconButton(
                     onClick = { cb.onRemove(item) },
-                    modifier = Modifier.size(36.dp),
+                    enabled = removeEnabled,
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(Icons.Filled.Close, "移除 ${item.displayName}",
                         tint = TextSub, modifier = Modifier.size(19.dp))
@@ -873,16 +902,23 @@ private fun OptionSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth()
+            .toggleable(
+                value = checked, enabled = enabled, role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = accent)
         Spacer(Modifier.width(10.dp))
         Text(title, color = TextMain, fontSize = 16.sp,
-            modifier = Modifier.weight(1f))
+            modifier = Modifier.weight(1f), maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            // 整行 toggleable 已处理点按，开关本身不再重复触发
+            onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.Black,
@@ -905,12 +941,16 @@ fun RightPanel(
 ) {
     val accent = if (encryptMode) Amber else Emerald
     val context = LocalContext.current
+    val scanning = queue.any { !it.scanned }
     LazyColumn(
         Modifier.fillMaxSize().padding(top = 14.dp, end = 20.dp, bottom = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (queue.isNotEmpty()) {
-            item { QueueCard(queue, selected, encryptMode, accent, processing, cb) }
+            item {
+                QueueCard(queue, selected, encryptMode, accent, processing, cb,
+                    removeEnabled = !scanning)
+            }
         }
         item {
             GlassCard {
@@ -934,7 +974,8 @@ fun RightPanel(
                         Spacer(Modifier.height(14.dp))
                         Text("存档密钥", color = TextSub, fontSize = 13.sp)
                         Text(key, color = TextMain, fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold)
+                            fontWeight = FontWeight.Bold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
                         Text("点按复制 · 可分享", color = TextSub, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

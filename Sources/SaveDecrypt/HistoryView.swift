@@ -45,9 +45,12 @@ struct HistoryView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(record.outputFileName ?? record.fileName)
                                             .lineLimit(1)
+                                            .truncationMode(.tail)
                                         Text("\(record.sizeText) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                     }
                                 }
                             }
@@ -68,7 +71,7 @@ struct HistoryView: View {
             }
             .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)
-            .searchable(text: $searchText, prompt: "搜索世界名 / 文件名")
+            .searchable(text: $searchText, prompt: "搜索文件名")
             .scrollContentBackground(.hidden)
             .background(
                 Color.black
@@ -147,6 +150,7 @@ struct RecordDetailView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
+                            .truncationMode(.tail)
                     }
                 }
                 .padding(.vertical, 4)
@@ -161,7 +165,11 @@ struct RecordDetailView: View {
                     "距今",
                     value: record.date.formatted(.relative(presentation: .named))
                 )
-                LabeledContent("源文件", value: record.fileName)
+                LabeledContent("源文件") {
+                    Text(record.fileName)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
                 LabeledContent("源文件大小", value: record.sizeText)
                 if let outputSizeText = record.outputSizeText {
                     LabeledContent("结果大小", value: outputSizeText)
@@ -237,6 +245,8 @@ struct RecordDetailView: View {
                 .disabled(isCleaning || isConfirmingCleanup)
             }
         }
+        .frame(maxWidth: 980)
+        .frame(maxWidth: .infinity)
         .navigationTitle("记录详情")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingShare) {

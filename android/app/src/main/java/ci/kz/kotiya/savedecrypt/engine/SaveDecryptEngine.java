@@ -10,7 +10,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -95,10 +99,13 @@ public final class SaveDecryptEngine {
         List<Meta> metas = new ArrayList<>();
         long totalSize = 0;
         long totalNameBytes = 0;
+        int totalEntries = 0;
         Enumeration<? extends ZipEntry> entries = zip.entries();
         while (entries.hasMoreElements()) {
             ZipEntry entry = entries.nextElement();
-            if (metas.size() >= MAX_ENTRIES) {
+            // 目录条目也计数：只数文件时海量目录条目能绕过上限
+            totalEntries++;
+            if (totalEntries > MAX_ENTRIES) {
                 throw new EngineException("存档太大了（文件数过多），暂时不支持。");
             }
             String raw = entry.getName();
@@ -114,6 +121,9 @@ public final class SaveDecryptEngine {
             }
             String normalized = normalizePath(raw);
             long size = entry.getSize();
+            if (size < 0) {
+                throw new EngineException("压缩包里有大小未知的条目，无法可靠处理，请重新打包存档。");
+            }
             if (entry.isDirectory() || normalized.isEmpty()) {
                 if (size > 0) {
                     throw new EngineException("压缩包里有不支持的条目类型，无法可靠读取，请重新打包存档。");
@@ -127,6 +137,12 @@ public final class SaveDecryptEngine {
             for (String part : parts) {
                 if (part.getBytes(StandardCharsets.UTF_8).length > 255) {
                     throw new EngineException("压缩包里有无效的文件名（单段太长），请重新打包存档。");
+                }
+                // 尾随空格/点、冒号在 Windows/导入端会被截断或拒绝，
+                // 与 iOS 校验对齐（控制符已在上面整名检查）
+                if (part.endsWith(" ") || part.endsWith(".")
+                        || part.contains(":")) {
+                    throw new EngineException("压缩包里有无效的文件名，无法可靠打包，请重新打包存档。");
                 }
             }
             if (size > MAX_ENTRY_SIZE) {
@@ -254,17 +270,31 @@ public final class SaveDecryptEngine {
                 deduped.add(result.get(i));
             }
         }
-        // 文件/目录祖先冲突：非空祖先文件丢弃会静默丢数据，明确报错
-        Set<String> keys = new HashSet<>();
-        for (WorldItem item : deduped) keys.add(normalizedKey(item.relative));
-        // 有后代的祖先集合：对每条路径登记其全部祖先前缀，O(n×深度)
-        Set<String> ancestors = new HashSet<>();
-        for (String key : keys) {
-            int slash = key.indexOf('/');
-            while (slash > 0) {
-                ancestors.add(key.substring(0, slash));
-                slash = key.indexOf('/', slash + 1);
+        // 文件/目录祖先冲突：非空祖先文件丢弃会静默丢数据，明确报错。
+        // 按路径段排序后用栈扫一遍：后代紧跟祖先，栈顶是当前路径
+        // 的祖先时标记它有后代。按整串字典序不行（"a-" 会插在
+        // "a" 与 "a/b" 之间），必须逐段比较、短路径在前。
+        List<String> sortedKeys = new ArrayList<>();
+        for (WorldItem item : deduped) sortedKeys.add(normalizedKey(item.relative));
+        sortedKeys.sort((a, b) -> {
+            String[] pa = a.split("/");
+            String[] pb = b.split("/");
+            int n = Math.min(pa.length, pb.length);
+            for (int i = 0; i < n; i++) {
+                int c = pa[i].compareTo(pb[i]);
+                if (c != 0) return c;
             }
+            return Integer.compare(pa.length, pb.length);
+        });
+        Set<String> ancestors = new HashSet<>();
+        Deque<String> stack = new ArrayDeque<>();
+        for (String key : sortedKeys) {
+            while (!stack.isEmpty()
+                    && !key.startsWith(stack.peek() + "/")) {
+                stack.pop();
+            }
+            if (!stack.isEmpty()) ancestors.add(stack.peek());
+            stack.push(key);
         }
         List<WorldItem> filtered = new ArrayList<>();
         for (WorldItem item : deduped) {
@@ -751,8 +781,19 @@ public final class SaveDecryptEngine {
                         }
                     }
                 }
-                File output = uniqueOutput(outputDir, baseName, suffix, ext);
-                if (!temp.renameTo(output)) {
+                // 不覆盖已有结果：move 不带 REPLACE_EXISTING，
+                // 撞名（并发同名结果刚落盘）换名重试
+                File output = null;
+                for (int attempt = 0; attempt < 20 && output == null; attempt++) {
+                    File candidate = uniqueOutput(outputDir, baseName, suffix, ext);
+                    try {
+                        Files.move(temp.toPath(), candidate.toPath());
+                        output = candidate;
+                    } catch (FileAlreadyExistsException e) {
+                        // 换一个名字再试
+                    }
+                }
+                if (output == null) {
                     throw new EngineException("无法创建结果文件，请检查本机可用空间后重试。");
                 }
                 Result result = new Result();
@@ -789,9 +830,15 @@ public final class SaveDecryptEngine {
             byte[] buf = new byte[BUFFER];
             long written = 0;
             long skip = transform && decrypt ? MAGIC.length : 0;
+            long expected = meta.size - skip;
+            if (meta.size < 0 || expected < 0) {
+                throw new EngineException("压缩包里有大小未知的条目，无法可靠处理，请重新打包存档。");
+            }
             long position = 0; // 正文内偏移（XOR 周期对齐）
             int n;
             while ((n = in.read(buf)) > 0) {
+                // 大文件循环里也要查取消，不能等整个条目拷完
+                checkCancelled(cancelled);
                 int start = 0;
                 if (skip > 0) {
                     int skipped = (int) Math.min(skip, n);
@@ -817,14 +864,26 @@ public final class SaveDecryptEngine {
                 position += length;
                 out.write(buf, start, length);
             }
+            // 写完比对期望字节：条目被截断/尺寸说谎时明确报错，
+            // 不能产出一个看似成功的结果包
+            if (written != expected) {
+                throw new EngineException("存档文件已损坏（条目大小与记录不符），无法可靠处理，请重新打包后再试。");
+            }
         }
     }
 
     private static File uniqueOutput(File dir, String baseName, String suffix, String ext) {
         File output = new File(dir, baseName + "_" + suffix + "." + ext);
         if (!output.exists()) return output;
-        String stamp = UUID.randomUUID().toString().substring(0, 8);
-        return new File(dir, baseName + "_" + suffix + "_" + stamp + "." + ext);
+        // 换名重试直到不撞名，绝不覆盖已有结果
+        for (int attempt = 0; attempt < 100; attempt++) {
+            String stamp = UUID.randomUUID().toString().substring(0, 8);
+            File candidate = new File(
+                    dir, baseName + "_" + suffix + "_" + stamp + "." + ext);
+            if (!candidate.exists()) return candidate;
+        }
+        return new File(dir, baseName + "_" + suffix + "_"
+                + UUID.randomUUID() + "." + ext);
     }
 
     static String sanitize(String name) {

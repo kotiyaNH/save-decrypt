@@ -182,8 +182,48 @@ final class RecordStore: ObservableObject {
     func add(_ record: DecryptRecord) {
         // 去重不变量不能只靠载入时：同 id 再加一条会让列表身份
         // 再次冲突、删一条连带另一条。一次赋值只触发一次保存。
-        records = Array(([record] + records.filter { $0.id != record.id })
-            .prefix(500))
+        let merged = [record] + records.filter { $0.id != record.id }
+        records = Array(merged.prefix(500))
+        // 被 500 上限淘汰的记录，结果文件若无其他记录引用一并
+        // 删除，不留孤儿占空间
+        for evicted in merged.dropFirst(500) {
+            deleteEvictedOutputFile(of: evicted)
+        }
+    }
+
+    /// 淘汰专用删除：共享/pending/普通文件/大小核对与删记录
+    /// 同口径，但不整段保留 running/picking——结果文件命名撞名
+    /// 会换名，正在写的新结果不会与被淘汰的同名同路径；外部
+    /// 打开排队中的源文件靠 pending 检查保护。
+    private func deleteEvictedOutputFile(of record: DecryptRecord) {
+        guard let name = record.outputFileName,
+              let url = record.outputURL else { return }
+        let shared = records.contains { other in
+            guard let otherName = other.outputFileName else { return false }
+            return normalizedFileNameKey(otherName)
+                == normalizedFileNameKey(name)
+        }
+        let outputPath = normalizedFileNameKey(
+            url.resolvingSymlinksInPath().standardizedFileURL.path
+        )
+        let pendingProtected = PendingOpenFile.urls.contains { pending in
+            let pendingPath = normalizedFileNameKey(
+                pending.resolvingSymlinksInPath().standardizedFileURL.path
+            )
+            return pendingPath == outputPath
+                || pendingPath.hasPrefix(outputPath + "/")
+        }
+        guard !shared, !pendingProtected else { return }
+        let values = try? url.resourceValues(
+            forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        )
+        let sizeMatches = record.outputSize == nil
+            || values?.fileSize.map(Int64.init) == record.outputSize
+        if values?.isSymbolicLink != true,
+           values?.isRegularFile == true,
+           sizeMatches {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     func remove(at offsets: IndexSet) {

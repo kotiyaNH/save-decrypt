@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -74,7 +75,7 @@ fun SplashOverlay(onDone: () -> Unit) {
         onDone()
     }
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             // 开屏期间吞掉触摸，不能隔着开屏盲点下层
@@ -90,6 +91,9 @@ fun SplashOverlay(onDone: () -> Unit) {
             .blur(((1f - fade.value) * 18f).dp),
         contentAlignment = Alignment.Center,
     ) {
+        // 图标尺寸按窗口短边走，小窗口/分屏不溢出
+        val iconSize = (minOf(maxWidth, maxHeight) * 0.82f)
+            .coerceAtMost(320.dp)
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
             val spread = split.value
@@ -97,13 +101,14 @@ fun SplashOverlay(onDone: () -> Unit) {
                 for ((angleDeg, distance, radius) in particles) {
                     val angle = Math.toRadians(angleDeg.toDouble())
                     val dist = distance * spread * size.minDimension * 0.42f
+                    val radiusPx = radius.dp.toPx()
                     drawRect(
                         color = Emerald.copy(alpha = (1f - spread) * 0.9f),
                         topLeft = Offset(
-                            center.x + (cos(angle) * dist).toFloat() - radius / 2f,
-                            center.y + (sin(angle) * dist).toFloat() - radius / 2f,
+                            center.x + (cos(angle) * dist).toFloat() - radiusPx / 2f,
+                            center.y + (sin(angle) * dist).toFloat() - radiusPx / 2f,
                         ),
-                        size = androidx.compose.ui.geometry.Size(radius, radius),
+                        size = androidx.compose.ui.geometry.Size(radiusPx, radiusPx),
                     )
                 }
             }
@@ -113,11 +118,12 @@ fun SplashOverlay(onDone: () -> Unit) {
             painter = painterResource(R.drawable.ic_grass_layer),
             contentDescription = null,
             modifier = Modifier
-                .size(300.dp)
+                .size(iconSize)
                 .graphicsLayer {
                     scaleX = iconScale.value
                     scaleY = iconScale.value
-                    translationY = -split.value * 90f
+                    // 位移按 dp 换算，不同密度下视觉距离一致
+                    translationY = -split.value * 90.dp.toPx()
                 },
         )
         // 白锁层：飞向右上并缩小
@@ -125,13 +131,13 @@ fun SplashOverlay(onDone: () -> Unit) {
             painter = painterResource(R.drawable.ic_lock_layer),
             contentDescription = null,
             modifier = Modifier
-                .size(300.dp)
+                .size(iconSize)
                 .graphicsLayer {
                     val s = iconScale.value * (1f - split.value * 0.35f)
                     scaleX = s
                     scaleY = s
-                    translationX = split.value * 130f
-                    translationY = -split.value * 150f
+                    translationX = split.value * 130.dp.toPx()
+                    translationY = -split.value * 150.dp.toPx()
                 },
         )
     }

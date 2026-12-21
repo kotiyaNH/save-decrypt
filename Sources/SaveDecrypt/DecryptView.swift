@@ -71,6 +71,8 @@ struct DecryptView: View {
         presentationTransitioning || deferredPresentationScheduled
     }
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var keyFieldFocused: Bool
 
     private var picked: PickedFile? { queue.first?.file }
     private var scan: DecryptEngine.ScanResult? { queue.first?.scan }
@@ -308,6 +310,7 @@ struct DecryptView: View {
 
     var body: some View {
         NavigationStack {
+            GeometryReader { outerGeo in
             GeometryReader { geo in
             ScrollView {
                 // iPad 横屏/台前调度宽窗口：左栏状态与选项、右栏
@@ -315,18 +318,18 @@ struct DecryptView: View {
                 if geo.size.width >= 1024 {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 16) {
-                            header.entrance(appeared, delay: 0)
+                            header.entrance(appeared, delay: 0, reduceMotion: reduceMotion)
                             modePicker
-                            statusCard.entrance(appeared, delay: 0.08)
+                            statusCard.entrance(appeared, delay: 0.08, reduceMotion: reduceMotion)
                             if picked != nil {
                                 optionsCard
                                     .transition(.move(edge: .top).combined(with: .opacity))
                             }
-                            footerNote.entrance(appeared, delay: 0.32)
+                            footerNote.entrance(appeared, delay: 0.32, reduceMotion: reduceMotion)
                         }
                         .frame(width: 440)
                         VStack(spacing: 16) {
-                            contentCard.entrance(appeared, delay: 0.16)
+                            contentCard.entrance(appeared, delay: 0.16, reduceMotion: reduceMotion)
                             if queue.count > 1 {
                                 queueCard
                             }
@@ -341,10 +344,10 @@ struct DecryptView: View {
                     .padding(.bottom, 24)
                 } else {
                 VStack(spacing: 16) {
-                    header.entrance(appeared, delay: 0)
+                    header.entrance(appeared, delay: 0, reduceMotion: reduceMotion)
                     modePicker
-                    statusCard.entrance(appeared, delay: 0.08)
-                    contentCard.entrance(appeared, delay: 0.16)
+                    statusCard.entrance(appeared, delay: 0.08, reduceMotion: reduceMotion)
+                    contentCard.entrance(appeared, delay: 0.16, reduceMotion: reduceMotion)
                     if queue.count > 1 {
                         queueCard
                     }
@@ -352,7 +355,7 @@ struct DecryptView: View {
                         optionsCard
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    footerNote.entrance(appeared, delay: 0.32)
+                    footerNote.entrance(appeared, delay: 0.32, reduceMotion: reduceMotion)
                 }
                 .animation(.spring(response: 0.45, dampingFraction: 0.85), value: picked != nil)
                 // iPad regular 宽度下内容限宽居中，不拉满整屏
@@ -364,6 +367,7 @@ struct DecryptView: View {
                 }
             }
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(background)
             .overlay(alignment: .top) {
                 // 顶部同样是模糊渐变消散，内容滚到状态栏下时柔和淡出
@@ -389,9 +393,11 @@ struct DecryptView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 actionArea
-                    .frame(maxWidth: 1180)
+                    // 底栏宽跟随内容栏：双栏 1180、单栏 760，
+                    // 不比内容宽出一截；minHeight 不裁大字号文案
+                    .frame(maxWidth: outerGeo.size.width >= 1024 ? 1180 : 760)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 54)
+                    .frame(minHeight: 54)
                     .transaction { $0.animation = nil }
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
@@ -438,15 +444,45 @@ struct DecryptView: View {
                 } else if !isPicking {
                     Self.cleanupTemporaryFiles()
                 }
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                if reduceMotion {
+                    // 减弱动态效果：关入场与脉冲，直接呈现
                     appeared = true
-                }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
-                    pulsing = true
+                    pulsing = false
+                } else {
+                    withAnimation(.spring(response: 0.55, dampingFraction: 0.82)) {
+                        appeared = true
+                    }
+                    withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                        pulsing = true
+                    }
                 }
             }
             .onDisappear {
                 isVisible = false
+                // 分享面板开着时本页被移除（切 tab 等），sheet 的
+                // onChange 可能不回调：闸门必须在这里释放并广播，
+                // 否则外部文件入队/清理被隐形占用卡死（与记录
+                // 详情同口径，重复广播幂等无害）
+                if showingShare {
+                    showingShare = false
+                    if resultShareGateHeld {
+                        resultShareGateHeld = false
+                        JobGate.endSharing()
+                    }
+                    NotificationCenter.default.post(
+                        name: .shareSheetClosed, object: nil
+                    )
+                }
+                if showingKeyShare {
+                    showingKeyShare = false
+                    if keyShareGateHeld {
+                        keyShareGateHeld = false
+                        JobGate.endSharing()
+                    }
+                    NotificationCenter.default.post(
+                        name: .shareSheetClosed, object: nil
+                    )
+                }
             }
             // 面板开着时结果/源副本被删（iPad 分屏在「文件」里删、
             // 分享目标移走结果）不会触发 onAppear/回前台对账，关
@@ -607,6 +643,20 @@ struct DecryptView: View {
             } message: {
                 if case .failed(let message) = state { Text(message) }
             }
+            // 通知被拒弹窗锚在 NavigationStack 层，不能锚在开关行上：
+            // 选项卡不在时（队列清空）锚点消失，alert 不会真呈现
+            .alert("通知权限未开启", isPresented: $showingNotifyDeniedAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text("请在系统「设置」中允许本应用发送通知，再打开此开关。")
+            }
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") { keyFieldFocused = false }
+                }
+            }
+            }
         }
     }
 
@@ -714,6 +764,8 @@ Color.black
                     .font(.title3)
                     .foregroundStyle(accent)
                     .padding(12)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Circle())
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().stroke(accent.opacity(0.4), lineWidth: 1))
             }
@@ -759,6 +811,8 @@ Color.black
                     HStack(spacing: 6) {
                         Text(statusTitle)
                             .font(.headline)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
                         if isRunning {
                             Circle()
                                 .fill(accent)
@@ -819,6 +873,8 @@ Color.black
             Text(value)
                 .font(.subheadline.bold())
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 
@@ -835,6 +891,7 @@ Color.black
                         .font(.caption)
                         .foregroundStyle(accent)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
 
@@ -925,6 +982,8 @@ Color.black
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
                                     .textSelection(.enabled)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
                             }
                             Spacer()
                             Button {
@@ -933,6 +992,8 @@ Color.black
                             } label: {
                                 Image(systemName: "square.and.arrow.up")
                                     .foregroundStyle(accent)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .disabled(isRunning || isPicking || isCleaning || isConfirmingCleanup || presentationLocked)
                             .accessibilityLabel("分享密钥")
@@ -954,6 +1015,8 @@ Color.black
                 } label: {
                     Label(queue.count > 1 ? "移除全部文件" : "移除文件", systemImage: "trash")
                         .font(.subheadline)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .disabled(isRunning || isConfirmingCleanup || isPicking || isCleaning || presentationLocked)
             }
@@ -1068,13 +1131,19 @@ Color.black
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.bold())
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
             }
             Spacer()
             Text(chip)
                 .font(.caption.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .foregroundStyle(chipColor)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -1107,6 +1176,8 @@ Color.black
                     } label: {
                         Label("导出结果", systemImage: "square.and.arrow.up")
                             .font(.subheadline)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .disabled(isCleaning || isConfirmingCleanup || isPicking || presentationLocked)
                 }
@@ -1119,10 +1190,12 @@ Color.black
                         Text(item.scan?.worldName ?? item.file.name)
                             .font(.subheadline.bold())
                             .lineLimit(1)
+                            .truncationMode(.tail)
                         Text(queueStatusText(for: item))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     Spacer()
                     Text(item.file.sizeText)
@@ -1146,6 +1219,8 @@ Color.black
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .disabled(isConfirmingCleanup || isPicking || isCleaning || presentationLocked)
                         .accessibilityLabel("移除 \(item.file.name)")
@@ -1241,6 +1316,7 @@ Color.black
                     Label("加密密钥", systemImage: "key")
                     Spacer()
                     TextField("留空用默认密钥", text: $customKey)
+                        .focused($keyFieldFocused)
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -1272,11 +1348,6 @@ Color.black
             }
             Toggle(isOn: notifyBinding) {
                 Label("完成后通知我", systemImage: "bell")
-            }
-            .alert("通知权限未开启", isPresented: $showingNotifyDeniedAlert) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text("请在系统「设置」中允许本应用发送通知，再打开此开关。")
             }
         }
         .tint(accent)
@@ -1312,7 +1383,9 @@ Color.black
                     systemImage: "square.and.arrow.up"
                 )
                 .font(.headline)
-                .frame(maxWidth: .infinity)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
@@ -1351,6 +1424,8 @@ Color.black
         }
         .font(.caption)
         .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity)
     }
 
@@ -1774,6 +1849,14 @@ Color.black
                                 )
                                 let scoped = url.startAccessingSecurityScopedResource()
                                 do {
+                                    // 导入只认普通文件，目录直接拒绝
+                                    let sourceValues = try? url.resourceValues(
+                                        forKeys: [.isRegularFileKey, .isDirectoryKey]
+                                    )
+                                    guard sourceValues?.isRegularFile == true,
+                                          sourceValues?.isDirectory != true else {
+                                        throw DecryptEngine.EngineError.notWorldSave
+                                    }
                                     try FileManager.default.copyItem(at: url, to: copy)
                                 } catch {
                                     if scoped { url.stopAccessingSecurityScopedResource() }
@@ -2061,13 +2144,19 @@ struct PrimaryGlassButton: View {
     var body: some View {
         if #available(iOS 26.0, *) {
             Button(action: action) {
-                Text(title).frame(maxWidth: .infinity)
+                Text(title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
         } else {
             Button(action: action) {
-                Text(title).frame(maxWidth: .infinity)
+                Text(title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -2078,12 +2167,16 @@ struct PrimaryGlassButton: View {
 
 /// 入场动画：卡片依次上浮淡入。
 private extension View {
-    func entrance(_ appeared: Bool, delay: Double) -> some View {
+    func entrance(_ appeared: Bool, delay: Double,
+                  reduceMotion: Bool = false) -> some View {
         self
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : 22)
+            .opacity(reduceMotion || appeared ? 1 : 0)
+            .offset(y: reduceMotion || appeared ? 0 : 22)
             .animation(
-                .spring(response: 0.55, dampingFraction: 0.82).delay(delay),
+                reduceMotion
+                    ? nil
+                    : .spring(response: 0.55, dampingFraction: 0.82)
+                        .delay(delay),
                 value: appeared
             )
     }

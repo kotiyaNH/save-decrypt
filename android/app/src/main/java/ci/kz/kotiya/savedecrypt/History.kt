@@ -1,5 +1,6 @@
 package ci.kz.kotiya.savedecrypt
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +80,13 @@ fun HistoryPane(
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<List<HistoryRecord>?>(null) }
 
+    // 系统返回：详情回列表、编辑态退出编辑，不能直接退 App
+    BackHandler(enabled = detailId != null) { detailId = null }
+    BackHandler(enabled = detailId == null && editing) {
+        editing = false
+        selectedIds.clear()
+    }
+
     val detail = history.firstOrNull { it.id == detailId }
     if (detail != null) {
         HistoryDetail(
@@ -85,6 +95,7 @@ fun HistoryPane(
             onSave = onSave,
             onShare = onShare,
             onDelete = { pendingDelete = listOf(detail) },
+            deleteEnabled = deleteEnabled,
         )
     } else {
         val filtered = history.filter {
@@ -92,7 +103,7 @@ fun HistoryPane(
                 it.sourceName.contains(query, ignoreCase = true) ||
                 it.resultName.contains(query, ignoreCase = true)
         }
-        Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Column(Modifier.fillMaxSize().imePadding().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("记录", color = TextMain, fontSize = 34.sp,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -110,7 +121,7 @@ fun HistoryPane(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("搜索世界名 / 文件名") },
+                label = { Text("搜索文件名") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -137,7 +148,7 @@ fun HistoryPane(
                     icon = { Icon(Icons.Filled.SearchOff, null, tint = TextSub,
                         modifier = Modifier.size(52.dp)) },
                     title = "没有找到匹配的记录",
-                    detail = "换个世界名或文件名试试。",
+                    detail = "换个文件名试试。",
                 )
                 else -> {
                     val timeFormat = remember {
@@ -200,6 +211,8 @@ fun HistoryPane(
                                             else "失败") +
                                             " · " + timeFormat.format(Date(record.timeMillis)),
                                         color = TextSub, fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Text("›", color = TextSub, fontSize = 22.sp)
@@ -283,11 +296,16 @@ private fun HistoryDetail(
     onSave: (File) -> Unit,
     onShare: (File) -> Unit,
     onDelete: () -> Unit,
+    deleteEnabled: Boolean = true,
 ) {
+    val context = LocalContext.current
     val timeFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT) }
-    val verified = remember(record.id, record.resultSize) { verifiedResultFile(record) }
+    var refreshTick by remember { mutableStateOf(0) }
+    val verified = remember(record.id, record.resultSize, refreshTick) {
+        verifiedResultFile(context, record)
+    }
     Column(
-        Modifier.fillMaxSize().padding(20.dp)
+        Modifier.fillMaxSize().imePadding().padding(20.dp)
             .verticalScroll(rememberScrollState())
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -340,7 +358,12 @@ private fun HistoryDetail(
         if (verified != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
-                    onClick = { onSave(verified) },
+                    // 点按时复查：文件可能已被清理/同名取代，
+                    // 不能拿打开详情时的旧核对结果去保存
+                    onClick = {
+                        val file = verifiedResultFile(context, record)
+                        if (file != null) onSave(file) else refreshTick++
+                    },
                     modifier = Modifier.weight(1f).height(52.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
@@ -349,7 +372,10 @@ private fun HistoryDetail(
                     Text("保存到…", color = Emerald)
                 }
                 OutlinedButton(
-                    onClick = { onShare(verified) },
+                    onClick = {
+                        val file = verifiedResultFile(context, record)
+                        if (file != null) onShare(file) else refreshTick++
+                    },
                     modifier = Modifier.weight(1f).height(52.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
@@ -362,6 +388,7 @@ private fun HistoryDetail(
         }
         OutlinedButton(
             onClick = onDelete,
+            enabled = deleteEnabled,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(14.dp),
         ) {
@@ -378,7 +405,8 @@ private fun DetailRow(label: String, value: String, last: Boolean = false) {
         Text(label, color = TextSub, fontSize = 14.sp,
             modifier = Modifier.width(96.dp))
         Text(value, color = TextMain, fontSize = 14.sp,
-            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     if (!last) {
         Box(Modifier.fillMaxWidth().height(1.dp)
