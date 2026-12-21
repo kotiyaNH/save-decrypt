@@ -25,7 +25,7 @@ struct SaveDecryptApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
-                .tint(.sdEmerald)
+                .tint(Color.sdEmerald)
         }
     }
 }

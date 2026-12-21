@@ -40,8 +40,8 @@ struct HistoryView: View {
                                           ? "checkmark.circle.fill"
                                           : "exclamationmark.circle.fill")
                                         .foregroundStyle(record.succeeded
-                                            ? .sdEmerald
-                                            : .orange)
+                                            ? Color.sdEmerald
+                                            : Color.orange)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(record.outputFileName ?? record.fileName)
                                             .lineLimit(1)
@@ -121,7 +121,7 @@ struct RecordDetailView: View {
     @State private var isConfirmingCleanup = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private let emerald = .sdEmerald
+    private let emerald: Color = Color.sdEmerald
 
     /// 结果文件存在且大小与记录相符才算这条记录的结果：
     /// 同名文件可能已被清理后重建，大小不符说明不是这份，
@@ -142,7 +142,7 @@ struct RecordDetailView: View {
                     Image(systemName: record.succeeded
                           ? "lock.open.fill" : "exclamationmark.triangle.fill")
                         .font(.title2)
-                        .foregroundStyle(record.succeeded ? emerald : .orange)
+                        .foregroundStyle(record.succeeded ? emerald : Color.orange)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(record.succeeded ? "转换成功" : "转换失败")
                             .font(.headline)

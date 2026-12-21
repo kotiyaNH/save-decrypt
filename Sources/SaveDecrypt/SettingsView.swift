@@ -46,7 +46,15 @@ struct SettingsView: View {
     @State private var hasFrozenCleanupSnapshot = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private let emerald = .sdEmerald
+    private let emerald: Color = Color.sdEmerald
+
+    /// 清理结果弹窗的呈现绑定，抽出来避免 body 链式表达式类型检查超时
+    private var cleanupResultBinding: Binding<Bool> {
+        Binding(
+            get: { cleanupMessage != nil },
+            set: { if !$0 { cleanupMessage = nil } }
+        )
+    }
 
     /// 版本号读 Bundle，避免发版时改了工程版本、这里还显示旧号。
     private var versionText: String {
@@ -280,10 +288,7 @@ struct SettingsView: View {
                     Task { await refreshStorageSizes() }
                 }
             }
-            .alert("清理结果", isPresented: Binding(
-                get: { cleanupMessage != nil },
-                set: { if !$0 { cleanupMessage = nil } }
-            )) {
+            .alert("清理结果", isPresented: cleanupResultBinding) {
                 Button("好", role: .cancel) { cleanupMessage = nil }
             } message: {
                 Text(cleanupMessage ?? "")

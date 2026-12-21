@@ -15,7 +15,7 @@ struct SplashView: View {
     @State private var blurRadius: CGFloat = 0
     @State private var wholeOpacity: Double = 1
 
-    private let emerald = .sdEmerald
+    private let emerald: Color = Color.sdEmerald
 
     private struct Particle {
         let x: Double

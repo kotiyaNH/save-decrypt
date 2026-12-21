@@ -153,8 +153,8 @@ struct DecryptView: View {
     @AppStorage("option.exportMcWorld") private var exportMcWorld = true
     @AppStorage("option.notifyWhenDone") private var notifyWhenDone = false
 
-    private let emerald = .sdEmerald
-    private let amber = .sdAmber
+    private let emerald: Color = Color.sdEmerald
+    private let amber: Color = Color.sdAmber
     /// 解密用祖母绿、加密用琥珀色，一眼分清模式。
     private var accent: Color { mode == .decrypt ? emerald : amber }
 
