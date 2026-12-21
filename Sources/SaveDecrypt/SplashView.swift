@@ -15,7 +15,7 @@ struct SplashView: View {
     @State private var blurRadius: CGFloat = 0
     @State private var wholeOpacity: Double = 1
 
-    private let emerald = Color(red: 0.16, green: 0.95, blue: 0.62)
+    private let emerald = .sdEmerald
 
     private struct Particle {
         let x: Double
@@ -50,7 +50,7 @@ struct SplashView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.sdBackground.ignoresSafeArea()
 
             Canvas { context, size in
                 guard particlesProgress > 0 else { return }

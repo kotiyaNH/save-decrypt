@@ -186,7 +186,7 @@ fun HistoryPane(
                                         },
                                         colors = CheckboxDefaults.colors(
                                             checkedColor = Emerald,
-                                            checkmarkColor = Color.Black,
+                                            checkmarkColor = OnAccent,
                                             uncheckedColor = TextSub,
                                         ),
                                     )
@@ -410,6 +410,6 @@ private fun DetailRow(label: String, value: String, last: Boolean = false) {
     }
     if (!last) {
         Box(Modifier.fillMaxWidth().height(1.dp)
-            .background(Color.White.copy(alpha = 0.07f)))
+            .background(TextMain.copy(alpha = 0.07f)))
     }
 }

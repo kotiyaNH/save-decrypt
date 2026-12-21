@@ -198,7 +198,7 @@ fun DecryptPane(
                     modifier = Modifier.weight(1f).height(58.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = Color.Black,
+                        containerColor = accent, contentColor = OnAccent,
                     ),
                 ) {
                     Text(exportButtonText(finished), fontSize = 17.sp,
@@ -212,7 +212,7 @@ fun DecryptPane(
                     modifier = Modifier.weight(1f).height(58.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = Color.Black,
+                        containerColor = accent, contentColor = OnAccent,
                         disabledContainerColor = CardBg2,
                         disabledContentColor = TextSub,
                     ),
@@ -602,7 +602,7 @@ fun ContentCard(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
+                        .background(TextMain.copy(alpha = 0.04f))
                         .clickable {
                             val clipboard = context.getSystemService(
                                 Context.CLIPBOARD_SERVICE
@@ -663,7 +663,7 @@ private fun ContentRow(
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.04f))
+            .background(TextMain.copy(alpha = 0.04f))
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -760,7 +760,7 @@ private fun QueueRow(
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.04f))
+            .background(TextMain.copy(alpha = 0.04f))
             .border(
                 1.dp,
                 if (isSelected) accent.copy(alpha = 0.55f) else Color.Transparent,
@@ -921,7 +921,7 @@ private fun OptionSwitchRow(
             onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
+                checkedThumbColor = OnAccent,
                 checkedTrackColor = accent,
                 uncheckedThumbColor = TextSub,
                 uncheckedTrackColor = CardBg2,

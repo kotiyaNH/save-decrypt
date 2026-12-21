@@ -40,7 +40,7 @@ struct HistoryView: View {
                                           ? "checkmark.circle.fill"
                                           : "exclamationmark.circle.fill")
                                         .foregroundStyle(record.succeeded
-                                            ? Color(red: 0.16, green: 0.95, blue: 0.62)
+                                            ? .sdEmerald
                                             : .orange)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(record.outputFileName ?? record.fileName)
@@ -74,7 +74,7 @@ struct HistoryView: View {
             .searchable(text: $searchText, prompt: "搜索文件名")
             .scrollContentBackground(.hidden)
             .background(
-                Color.black
+                Color.sdBackground
                 .ignoresSafeArea()
             )
             .navigationTitle("记录")
@@ -121,7 +121,7 @@ struct RecordDetailView: View {
     @State private var isConfirmingCleanup = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private let emerald = Color(red: 0.16, green: 0.95, blue: 0.62)
+    private let emerald = .sdEmerald
 
     /// 结果文件存在且大小与记录相符才算这条记录的结果：
     /// 同名文件可能已被清理后重建，大小不符说明不是这份，

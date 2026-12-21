@@ -48,16 +48,21 @@ import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 
-// 与 iOS 版同一套配色：纯黑底、解密祖母绿、加密琥珀
-val Bg = Color(0xFF000000)
-val CardBg = Color(0xFF141518)
-val CardBg2 = Color(0xFF1C1D21)
-val Emerald = Color(0xFF29F29E)
-val Amber = Color(0xFFFFB840)
-val TextMain = Color(0xFFFFFFFF)
-val TextSub = Color(0xFF9BA0A8)
-val Danger = Color(0xFFFF6B6B)
-val Orange = Color(0xFFFF9F0A)
+// 深浅跟随系统：MainActivity 按 isSystemInDarkTheme 写入 SdDark，
+// 各色读状态取值，切换系统深浅时整树重组。深色保持原纯黑套，
+// 浅色用浅灰底+深祖母绿/深琥珀保对比。
+val SdDark = mutableStateOf(true)
+val Bg: Color get() = if (SdDark.value) Color(0xFF000000) else Color(0xFFF2F2F7)
+val CardBg: Color get() = if (SdDark.value) Color(0xFF141518) else Color(0xFFFFFFFF)
+val CardBg2: Color get() = if (SdDark.value) Color(0xFF1C1D21) else Color(0xFFE9E9EF)
+val Emerald: Color get() = if (SdDark.value) Color(0xFF29F29E) else Color(0xFF05855A)
+val Amber: Color get() = if (SdDark.value) Color(0xFFFFB840) else Color(0xFFB86A00)
+val TextMain: Color get() = if (SdDark.value) Color(0xFFFFFFFF) else Color(0xFF111114)
+val TextSub: Color get() = if (SdDark.value) Color(0xFF9BA0A8) else Color(0xFF5C6068)
+val Danger: Color get() = if (SdDark.value) Color(0xFFFF6B6B) else Color(0xFFD92D20)
+val Orange: Color get() = if (SdDark.value) Color(0xFFFF9F0A) else Color(0xFFC25700)
+/** 强调色按钮上的文字：深色亮绿配黑字，浅色深绿配白字 */
+val OnAccent: Color get() = if (SdDark.value) Color(0xFF000000) else Color(0xFFFFFFFF)
 
 enum class ItemState { WAITING, RUNNING, DONE, FAILED, BLOCKED, CANCELLED }
 
@@ -285,7 +290,7 @@ fun PixelBackground(modifier: Modifier = Modifier) {
                 if (seed % 9 == 0) {
                     val alpha = 0.025f + (seed % 5) * 0.012f
                     drawRect(
-                        color = Color.White.copy(alpha = alpha),
+                        color = TextMain.copy(alpha = alpha),
                         topLeft = Offset(x * cell, y * cell),
                         size = androidx.compose.ui.geometry.Size(cell * 0.72f, cell * 0.72f),
                     )
@@ -298,7 +303,7 @@ fun PixelBackground(modifier: Modifier = Modifier) {
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    accent: Color = Color.White.copy(alpha = 0.09f),
+    accent: Color = TextMain.copy(alpha = 0.09f),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(

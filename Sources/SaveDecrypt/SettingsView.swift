@@ -46,7 +46,7 @@ struct SettingsView: View {
     @State private var hasFrozenCleanupSnapshot = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private let emerald = Color(red: 0.16, green: 0.95, blue: 0.62)
+    private let emerald = .sdEmerald
 
     /// 版本号读 Bundle，避免发版时改了工程版本、这里还显示旧号。
     private var versionText: String {
@@ -489,7 +489,7 @@ struct SettingsView: View {
     }
 
     private var pageBackground: some View {
-        Color.black
+        Color.sdBackground
         .ignoresSafeArea()
     }
 

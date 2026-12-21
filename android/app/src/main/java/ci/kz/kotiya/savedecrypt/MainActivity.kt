@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,7 +50,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,23 +95,32 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 边到边 + 纯黑状态栏/导航栏 + 白色状态栏图标，内容靠 insets 避让
+        // 边到边，状态栏/导航栏与图标深浅跟随系统，内容靠 insets 避让
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.statusBarColor = AndroidColor.BLACK
-        window.navigationBarColor = AndroidColor.BLACK
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
         if (savedInstanceState == null) collectIntent(intent)
         setContent {
+            val dark = isSystemInDarkTheme()
+            SdDark.value = dark
+            SideEffect {
+                val bar = if (dark) AndroidColor.BLACK else AndroidColor.rgb(242, 242, 247)
+                window.statusBarColor = bar
+                window.navigationBarColor = bar
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Emerald,
-                    background = Bg,
-                    surface = CardBg,
-                    onBackground = TextMain,
-                    onSurface = TextMain,
+                colorScheme = if (dark) darkColorScheme(
+                    primary = Emerald, onPrimary = OnAccent,
+                    background = Bg, surface = CardBg,
+                    onBackground = TextMain, onSurface = TextMain,
+                    onSurfaceVariant = TextSub, error = Danger,
+                ) else lightColorScheme(
+                    primary = Emerald, onPrimary = OnAccent,
+                    background = Bg, surface = CardBg,
+                    onBackground = TextMain, onSurface = TextMain,
+                    onSurfaceVariant = TextSub, error = Danger,
                 )
             ) {
                 AppRoot(incomingUris) { incomingUris.clear() }

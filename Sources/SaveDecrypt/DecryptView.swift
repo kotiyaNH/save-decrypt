@@ -153,8 +153,8 @@ struct DecryptView: View {
     @AppStorage("option.exportMcWorld") private var exportMcWorld = true
     @AppStorage("option.notifyWhenDone") private var notifyWhenDone = false
 
-    private let emerald = Color(red: 0.16, green: 0.95, blue: 0.62)
-    private let amber = Color(red: 1.0, green: 0.72, blue: 0.25)
+    private let emerald = .sdEmerald
+    private let amber = .sdAmber
     /// 解密用祖母绿、加密用琥珀色，一眼分清模式。
     private var accent: Color { mode == .decrypt ? emerald : amber }
 
@@ -382,7 +382,7 @@ struct DecryptView: View {
                             )
                         )
                     LinearGradient(
-                        colors: [.black.opacity(0.5), .clear],
+                        colors: [Color.sdBackground.opacity(0.5), .clear],
                         startPoint: .top,
                         endPoint: .bottom
                     )
@@ -415,7 +415,7 @@ struct DecryptView: View {
                                     )
                                 )
                             LinearGradient(
-                                colors: [.clear, .black.opacity(0.55)],
+                                colors: [.clear, Color.sdBackground.opacity(0.55)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -695,7 +695,7 @@ struct DecryptView: View {
 
     private var background: some View {
         ZStack {
-Color.black
+Color.sdBackground
             Canvas { context, size in
                 let cell: CGFloat = 26
                 var seed: UInt64 = 0x9E3779B97F4A7C15
@@ -713,7 +713,7 @@ Color.black
                             let alpha = 0.03 + Double(next() % 5) * 0.012
                             context.fill(
                                 Path(CGRect(x: x, y: y, width: cell - 2, height: cell - 2)),
-                                with: .color(Color.white.opacity(alpha * 0.7))
+                                with: .color(Color.primary.opacity(alpha * 0.7))
                             )
                         }
                         x += cell
@@ -1000,7 +1000,7 @@ Color.black
                         }
                         .padding(10)
                         .background(
-                            Color.white.opacity(0.04),
+                            Color.primary.opacity(0.04),
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
                     }
@@ -1025,7 +1025,7 @@ Color.black
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
+                .stroke(Color.primary.opacity(0.09), lineWidth: 1)
         )
     }
 
@@ -1154,7 +1154,7 @@ Color.black
         }
         .padding(10)
         .background(
-            Color.white.opacity(0.04),
+            Color.primary.opacity(0.04),
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
     }
@@ -1228,7 +1228,7 @@ Color.black
                 }
                 .padding(10)
                 .background(
-                    Color.white.opacity(0.04),
+                    Color.primary.opacity(0.04),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                 )
             }
@@ -1237,7 +1237,7 @@ Color.black
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
+                .stroke(Color.primary.opacity(0.09), lineWidth: 1)
         )
     }
 
@@ -1336,7 +1336,7 @@ Color.black
                 } else {
                     Spacer().frame(height: 6)
                 }
-                Divider().overlay(Color.white.opacity(0.08))
+                Divider().overlay(Color.primary.opacity(0.08))
             }
             // .mcworld 开关只是解密的导出默认；加密固定导出 .zip，
             // 加密模式下隐藏，免得以为加密也能导出 .mcworld
@@ -1344,7 +1344,7 @@ Color.black
                 Toggle(isOn: $exportMcWorld) {
                     Label("导出为 .mcworld", systemImage: "shippingbox")
                 }
-                Divider().overlay(Color.white.opacity(0.08))
+                Divider().overlay(Color.primary.opacity(0.08))
             }
             Toggle(isOn: notifyBinding) {
                 Label("完成后通知我", systemImage: "bell")
@@ -1356,7 +1356,7 @@ Color.black
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
+                .stroke(Color.primary.opacity(0.09), lineWidth: 1)
         )
         .disabled(isRunning || presentationLocked)
     }

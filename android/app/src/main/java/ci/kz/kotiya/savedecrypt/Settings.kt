@@ -298,7 +298,7 @@ private fun SettingsSection(
 private fun DividerLine() {
     Box(
         Modifier.fillMaxWidth().height(1.dp)
-            .background(Color.White.copy(alpha = 0.07f))
+            .background(TextMain.copy(alpha = 0.07f))
     )
 }
 
@@ -329,7 +329,7 @@ private fun SettingSwitchRow(
             onCheckedChange = null,
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.Black,
+                checkedThumbColor = OnAccent,
                 checkedTrackColor = Emerald,
                 uncheckedThumbColor = TextSub,
                 uncheckedTrackColor = CardBg2,
