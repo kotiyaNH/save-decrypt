@@ -11,7 +11,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: groundbox-macos-6vcpu
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
