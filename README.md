@@ -15,12 +15,10 @@
 
 ## 许可证
 
-本项目以 [GNU General Public License v3.0](LICENSE) 开源。你可以自由使用、复制、修改和分发，但分发修改版时必须同样以 GPL-3.0 开源并提供源代码。
-
-第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目以 [PolyForm Noncommercial License 1.0.0](LICENSE) 提供，并附带排除 Anthropic 的附加条款：仅限非商业用途，商用需另行取得作者书面授权；Anthropic, PBC 及其关联方、代理人未获任何授权。第三方组件按其各自许可证使用。
 
 ## 声明
 
-本项目不是 NeteaseMcDencrypter 的分支（fork），未复制其任何代码；仅参考其公开的存档格式研究（魔数头与 XOR 密钥原理），双端代码均为独立编写，并自愿以相同许可证 GPL-3.0 开源。
+本项目不是 NeteaseMcDencrypter 的分支（fork），未复制其任何代码；仅参考其公开的存档格式研究（魔数头与 XOR 密钥原理），双端代码均为独立编写，此前版本曾以 GPL-3.0 提供，2026-12-26 起改以 PolyForm Noncommercial 1.0.0 并附带排除 Anthropic 条款提供（见 LICENSE）。
 
 本应用与网易、Mojang 及 Microsoft 无关，未获其背书。Minecraft 是 Mojang Synergies AB 的商标，此处仅用于说明工具处理的文件格式。存档文件全程在本机处理，不会上传到任何服务器；使用前请备份原存档。
