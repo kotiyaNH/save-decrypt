@@ -1,0 +1,251 @@
+# iOS 模拟器验收（存档解密，simrig 落地版）
+# 手动触发：云端 Mac 模拟器装包、启动、XCUITest 逐个入口点+截图+死按钮断言、
+# 深浅双轮、崩溃日志，artifact 成败都传。拦点开闪退/死按钮/布局深浅翻车；
+# 签名安装/液态玻璃折射/震动仍需真机终审。
+# 公开仓 macOS runner 免费，但仍只手动触发，不随 push 跑。
+
+name: iOS Simulator Acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_dark_mode:
+        description: "深色模式再跑一轮（耗时翻倍）"
+        type: boolean
+        default: true
+
+# ===== 拷进项目后必须改的占位符 =====
+env:
+  PROJECT_FILE: "SaveDecrypt.xcodeproj"  # 由 XcodeGen 从 project.yml 生成，不入库
+  WORKSPACE_FILE: ""
+  SCHEME: "SaveDecrypt"
+  BUNDLE_ID: "ci.kz.kotiya.savedecrypt"
+  APP_NAME: "SaveDecrypt"
+  SIM_DEVICE: "iPhone 17"           # runner 上没有时自动回退到最新可用 iPhone 并在日志里明说
+
+jobs:
+  simulator-acceptance:
+    # 需要 iOS 26 SDK 就得 Xcode 26+，对应较新的 macOS runner。
+    # 若 macos-latest 的 Xcode 太旧，改成当时带 Xcode 26 的固定镜像（如 macos-26），别用 latest 赌。
+    runs-on: macos-26  # 与 build-ipa.yml 同镜像，Xcode 版本口径一致
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen 并生成工程
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -list -project "$PROJECT_FILE"
+
+      - name: 占位符预检（没改就早停，别编半天才发现编的是模板）
+        run: |
+          fail=0
+          case "$PROJECT_FILE$WORKSPACE_FILE" in *YourApp*) echo "::error::PROJECT_FILE/WORKSPACE_FILE 还是占位符 YourApp"; fail=1;; esac
+          [ "$SCHEME" = "YourApp" ] && { echo "::error::SCHEME 还是占位符"; fail=1; }
+          [ "$BUNDLE_ID" = "com.example.yourapp" ] && { echo "::error::BUNDLE_ID 还是占位符"; fail=1; }
+          [ "$APP_NAME" = "YourApp" ] && { echo "::error::APP_NAME 还是占位符"; fail=1; }
+          [ -z "$SIM_DEVICE" ] && { echo "::error::SIM_DEVICE 是空的"; fail=1; }
+          if [ -n "$PROJECT_FILE" ] && [ -n "$WORKSPACE_FILE" ]; then
+            echo "::error::PROJECT_FILE 与 WORKSPACE_FILE 只能填一个"; fail=1
+          fi
+          if [ -n "$WORKSPACE_FILE" ] && [ ! -d "$WORKSPACE_FILE" ]; then
+            echo "::error::WORKSPACE_FILE 不存在: $WORKSPACE_FILE"; fail=1
+          fi
+          if [ -z "$WORKSPACE_FILE" ] && [ ! -d "$PROJECT_FILE" ]; then
+            echo "::error::PROJECT_FILE 不存在: $PROJECT_FILE"; fail=1
+          fi
+          exit $fail
+
+      - name: 选最新 Xcode 并报版本
+        run: |
+          ls -d /Applications/Xcode*.app
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "选中: $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: 解析模拟器（优先 $SIM_DEVICE，没有就回退并明说）
+        id: sim
+        run: |
+          xcrun simctl list devices available
+          UDID=$(python3 - <<'PY'
+          import json, os, subprocess, sys
+          want = os.environ["SIM_DEVICE"]
+          data = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"]))
+          def runtime_key(rt):
+              # 按 iOS 版本号数值排，字符串排会把 iOS-9 排到 iOS-26 后面
+              import re
+              m = re.search(r"iOS[- ](\d+)(?:[-.](\d+))?", rt)
+              return (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
+          candidates = []  # (runtime, name, udid)
+          for runtime, devices in data["devices"].items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and d["name"].startswith("iPhone"):
+                      candidates.append((runtime, d["name"], d["udid"]))
+          if not candidates:
+              print("::error::runner 上没有任何可用 iPhone 模拟器，先看上一步 runtimes 输出", file=sys.stderr)
+              sys.exit(1)
+          exact = [c for c in candidates if c[1] == want]
+          # 回退策略：runtime 最新优先，同 runtime 内机型名排序取最后一个（通常是最新款）
+          chosen = (sorted(exact, key=lambda c: runtime_key(c[0]))[-1] if exact
+                    else sorted(candidates, key=lambda c: (runtime_key(c[0]), c[1]))[-1])
+          if not exact:
+              print(f"::warning::没有 {want}，回退到 {chosen[1]} ({chosen[0]})；"
+                    "截图尺寸/安全区与真机不完全一致，结论要打折", file=sys.stderr)
+          print(chosen[2])
+          PY
+          )
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          echo "使用模拟器 UDID: $UDID"
+
+      - name: 启动模拟器
+        run: |
+          xcrun simctl boot "$UDID" || true   # 已 boot 时报错可忽略
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl ui "$UDID" appearance light
+
+      - name: 构建（模拟器版，含 UI Test）
+        run: |
+          if [ -n "$WORKSPACE_FILE" ]; then
+            CONTAINER=(-workspace "$WORKSPACE_FILE")
+          else
+            CONTAINER=(-project "$PROJECT_FILE")
+          fi
+          # build-for-testing 一次编好 App + 测试包，后面深浅两轮复用，不重复编译
+          set -o pipefail  # 不加则 tee 的成功会盖住 xcodebuild 的失败
+          xcodebuild build-for-testing \
+            "${CONTAINER[@]}" \
+            -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath DerivedData \
+            | tee build.log
+          # 找产物 .app，后面手动安装/启动/截图用
+          APP_PATH=$(find DerivedData/Build/Products -maxdepth 2 -name "$APP_NAME.app" | head -1)
+          if [ -z "$APP_PATH" ]; then echo "::error::没找到 $APP_NAME.app，查 build.log"; exit 1; fi
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+          echo "产物: $APP_PATH"
+
+      - name: 安装并启动（拦点开闪退的第一关）
+        run: |
+          xcrun simctl install "$UDID" "$APP_PATH"
+          # launch 成功只证明进程拉起来了；首屏有没有真出来靠 XCUITest 断言
+          xcrun simctl launch "$UDID" "$BUNDLE_ID"
+          sleep 3
+          mkdir -p acceptance-shots
+          xcrun simctl io "$UDID" screenshot acceptance-shots/00-launch-light.png
+          xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+
+      - name: XCUITest 浅色模式（逐个入口点+截图+死按钮断言）
+        id: light_tests
+        env:
+          # TEST_RUNNER_ 前缀才会把变量传进 XCUITest 进程；裸 SIM_APPEARANCE 只在 runner shell 里
+          TEST_RUNNER_SIM_APPEARANCE: light
+        run: |
+          if [ -n "$WORKSPACE_FILE" ]; then
+            CONTAINER=(-workspace "$WORKSPACE_FILE")
+          else
+            CONTAINER=(-project "$PROJECT_FILE")
+          fi
+          set -o pipefail
+          xcodebuild test-without-building \
+            "${CONTAINER[@]}" \
+            -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath DerivedData \
+            -resultBundlePath Results-light.xcresult \
+            | tee test-light.log
+
+      - name: XCUITest 深色模式
+        id: dark_tests
+        if: inputs.run_dark_mode
+        env:
+          TEST_RUNNER_SIM_APPEARANCE: dark
+        run: |
+          xcrun simctl ui "$UDID" appearance dark
+          xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+          xcrun simctl launch "$UDID" "$BUNDLE_ID"
+          sleep 3
+          xcrun simctl io "$UDID" screenshot acceptance-shots/00-launch-dark.png
+          xcrun simctl terminate "$UDID" "$BUNDLE_ID" || true
+          if [ -n "$WORKSPACE_FILE" ]; then
+            CONTAINER=(-workspace "$WORKSPACE_FILE")
+          else
+            CONTAINER=(-project "$PROJECT_FILE")
+          fi
+          set -o pipefail
+          xcodebuild test-without-building \
+            "${CONTAINER[@]}" \
+            -scheme "$SCHEME" \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath DerivedData \
+            -resultBundlePath Results-dark.xcresult \
+            | tee test-dark.log
+
+      - name: 导出 XCUITest 截图附件
+        if: always()
+        run: |
+          # Xcode 16+ 支持把 xcresult 里的 XCTAttachment 截图批量导出
+          for bundle in Results-light.xcresult Results-dark.xcresult; do
+            if [ -d "$bundle" ]; then
+              xcrun xcresulttool export attachments \
+                --path "$bundle" \
+                --output-path "acceptance-shots/${bundle%.xcresult}" || \
+                echo "::warning::$bundle 附件导出失败，原始包仍会随 artifact 上传"
+            fi
+          done
+          ls -R acceptance-shots || true
+
+      - name: 收集崩溃日志（失败也收，这是定位闪退的证据）
+        if: always()
+        run: |
+          mkdir -p crash-logs
+          # 模拟器 App 崩溃报告落在这里
+          # 只收本 App 的崩溃报告，别把 runner 上其它进程的 .ips 混进来冒充证据
+          find ~/Library/Logs/DiagnosticReports -name "$APP_NAME*.ips" -mmin -60 \
+            -exec cp -n {} crash-logs/ \; 2>/dev/null || true
+          # 系统日志里捞本 App 进程最近 30 分钟的记录
+          xcrun simctl spawn "$UDID" log show --last 30m \
+            --predicate "process == \"$APP_NAME\"" \
+            > crash-logs/simulator-log.txt 2>/dev/null || true
+          ls -la crash-logs
+
+      - name: 写验收摘要（深色轮没跑就明说没验，不冒充双轮）
+        if: always()
+        env:
+          RUN_DARK: ${{ inputs.run_dark_mode }}
+          LIGHT_OUTCOME: ${{ steps.light_tests.outcome }}
+          DARK_OUTCOME: ${{ steps.dark_tests.outcome }}
+        run: |
+          {
+            echo "## iOS 模拟器验收摘要"
+            # outcome: success/failure/skipped。构建先挂时测试步是 skipped, 不许写"已跑"假绿
+            echo "- 浅色轮: $LIGHT_OUTCOME（success=跑过且过，failure=跑过且红，skipped=没跑到，前面步骤先挂了）"
+            if [ "$RUN_DARK" = "true" ]; then
+              echo "- 深色轮: $DARK_OUTCOME（同上口径）"
+            else
+              echo "- 深色轮: 本轮跳过（run_dark_mode=false），深色对比度未验，别当双轮通过"
+            fi
+            echo "- 小于 44pt 按钮名单: 见 xcresult 附件 small-touch-targets（只记录不判死）"
+            echo "- 上限: 模拟器不等于真机，液态玻璃折射/震动/签名安装真机终审"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传截图与日志 artifact（成败都传）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-acceptance
+          path: |
+            acceptance-shots/
+            crash-logs/
+            build.log
+            test-light.log
+            test-dark.log
+            Results-light.xcresult
+            Results-dark.xcresult
+          if-no-files-found: warn
+          retention-days: 14
