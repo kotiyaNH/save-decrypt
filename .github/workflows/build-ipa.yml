@@ -1,4 +1,4 @@
-name: Build Save Decrypt IPA (Groundbox)
+name: Build Save Decrypt IPA (GitHub macOS 免费通道)
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
 
 jobs:
   build:
-    runs-on: groundbox-macos-6vcpu
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
