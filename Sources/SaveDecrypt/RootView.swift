@@ -1,0 +1,233 @@
+import SwiftUI
+
+/// 外壳导航：手机系统 TabView 三页单栏，iPad NavigationSplitView
+/// 三栏（左导航 + 中队列/列表/分类 + 右详情），
+/// 手机绝不做多窗口/悬浮外壳。外部打开文件在此接线：引导不挡、模态忙时
+/// 延后切页，文件经 PendingOpenFile + 广播交给解密模块。
+struct RootView: View {
+    enum AppSection: String, CaseIterable, Identifiable {
+        case decrypt = "解密"
+        case history = "记录"
+        case settings = "设置"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .decrypt: return "lock.open"
+            case .history: return "clock.arrow.circlepath"
+            case .settings: return "gearshape"
+            }
+        }
+        var identifier: String {
+            switch self {
+            case .decrypt: return "tabDecrypt"
+            case .history: return "tabHistory"
+            case .settings: return "tabSettings"
+            }
+        }
+    }
+
+    @StateObject private var store: RecordStore
+    @StateObject private var options: OptionsStore
+    @StateObject private var decryptSession: DecryptSession
+    @StateObject private var historySession: HistorySession
+    @StateObject private var settingsSession: SettingsSession
+
+    @State private var section: AppSection = .decrypt
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// 外部文件到达时分享面板/清理确认/设置弹窗开着：先不切页，
+    /// 免得把模态面板顶掉，等面板关闭广播到了再切。
+    @State private var deferredExternalOpen = false
+    @AppStorage("onboarding.seen.v1") private var seenOnboarding = false
+    @State private var showingOnboarding: Bool
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let store = RecordStore()
+        let options = OptionsStore()
+        _store = StateObject(wrappedValue: store)
+        _options = StateObject(wrappedValue: options)
+        _decryptSession = StateObject(
+            wrappedValue: DecryptSession(store: store, options: options)
+        )
+        _historySession = StateObject(wrappedValue: HistorySession())
+        _settingsSession = StateObject(
+            wrappedValue: SettingsSession(options: options)
+        )
+        // 首次打开才放引导；模拟器验收运行跳过（不写标记）
+        let seen = UserDefaults.standard.bool(forKey: "onboarding.seen.v1")
+        let acceptance = ProcessInfo.processInfo.environment["SIM_ACCEPTANCE"] == "1"
+        _showingOnboarding = State(initialValue: !seen && !acceptance)
+    }
+
+    var body: some View {
+        Group {
+            if horizontalSizeClass == .regular {
+                splitShell
+            } else {
+                tabShell
+            }
+        }
+        .environmentObject(store)
+        .tint(SDTheme.orangeText)
+        .fullScreenCover(isPresented: $showingOnboarding) {
+            OnboardingView {
+                seenOnboarding = true
+                showingOnboarding = false
+            }
+            .interactiveDismissDisabled(true)
+        }
+        .onChange(of: settingsSession.rewatchRequested) { _, requested in
+            if requested {
+                settingsSession.rewatchRequested = false
+                showingOnboarding = true
+            }
+        }
+        .onOpenURL { url in
+            // 外部打开不被引导挡住：关引导并标记已看，直接进解密页。
+            // 分享面板/清理确认/设置弹窗开着时切页会把模态顶掉，
+            // 文件先暂存，面板关了再切。
+            showingOnboarding = false
+            seenOnboarding = true
+            if JobGate.sharing || JobGate.confirmingCleanup
+                || JobGate.modalAlert {
+                if section != .decrypt { deferredExternalOpen = true }
+            } else {
+                section = .decrypt
+                deferredExternalOpen = false
+            }
+            PendingOpenFile.enqueue([url])
+            NotificationCenter.default.post(name: .openSaveFile, object: url)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .shareSheetClosed)) { _ in
+            resumeDeferredExternalOpen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .cleanupConfirmEnded)) { _ in
+            resumeDeferredExternalOpen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .storageCleaned)) { _ in
+            resumeDeferredExternalOpen()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .modalAlertClosed)) { _ in
+            resumeDeferredExternalOpen()
+        }
+        .onChange(of: section) { _, newSection in
+            // 已手动切到解密页，延后的切换作废，别日后突然跳页
+            if newSection == .decrypt { deferredExternalOpen = false }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                decryptSession.sceneBecameActive()
+            }
+        }
+    }
+
+    // MARK: - 手机：系统 TabView
+
+    private var tabShell: some View {
+        TabView(selection: $section) {
+            DecryptView(session: decryptSession)
+                .tabItem {
+                    Label(AppSection.decrypt.rawValue, systemImage: AppSection.decrypt.icon)
+                        .accessibilityIdentifier(AppSection.decrypt.identifier)
+                }
+                .tag(AppSection.decrypt)
+            HistoryView(session: historySession)
+                .tabItem {
+                    Label(AppSection.history.rawValue, systemImage: AppSection.history.icon)
+                        .accessibilityIdentifier(AppSection.history.identifier)
+                }
+                .tag(AppSection.history)
+            SettingsView(session: settingsSession)
+                .tabItem {
+                    Label(AppSection.settings.rawValue, systemImage: AppSection.settings.icon)
+                        .accessibilityIdentifier(AppSection.settings.identifier)
+                }
+                .tag(AppSection.settings)
+        }
+    }
+
+    // MARK: - iPad：NavigationSplitView 三栏
+
+    private var splitShell: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            List(selection: $section) {
+                Section {
+                    ForEach(AppSection.allCases) { item in
+                        Label(item.rawValue, systemImage: item.icon)
+                            .foregroundStyle(SDTheme.ink)
+                            .tag(item)
+                            .accessibilityIdentifier(item.identifier)
+                    }
+                } header: {
+                    VStack(alignment: .leading, spacing: SDTheme.Space.tight) {
+                        Text("存档解密")
+                            .font(SDTheme.serifHeadline(24))
+                            .foregroundStyle(SDTheme.ink)
+                            .textCase(nil)
+                        KeyTeethLine()
+                            .stroke(
+                                SDTheme.orange,
+                                style: StrokeStyle(
+                                    lineWidth: 4, lineCap: .butt, lineJoin: .miter
+                                )
+                            )
+                            .frame(height: 24)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.vertical, SDTheme.Space.tight)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(SDTheme.paper.ignoresSafeArea())
+            .navigationTitle("")
+            .toolbar(.hidden, for: .navigationBar)
+        } content: {
+            switch section {
+            case .decrypt:
+                DecryptQueueColumn(session: decryptSession)
+            case .history:
+                HistoryListColumn(session: historySession)
+            case .settings:
+                SettingsCategoryColumn(session: settingsSession)
+            }
+        } detail: {
+            switch section {
+            case .decrypt:
+                DecryptDetailColumn(session: decryptSession)
+            case .history:
+                historyDetail
+            case .settings:
+                SettingsDetailColumn(session: settingsSession)
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    @ViewBuilder
+    private var historyDetail: some View {
+        if let id = historySession.selectedRecordID,
+           let record = store.records.first(where: { $0.id == id }) {
+            RecordDetailView(
+                record: record,
+                session: historySession,
+                dismissAfterDelete: false
+            )
+        } else {
+            ContentUnavailableView {
+                Label("选择一条记录", systemImage: "clock.arrow.circlepath")
+            } description: {
+                Text("在左侧列表点一条记录，这里显示转换详情与结果文件。")
+            }
+            .background(SDTheme.paper.ignoresSafeArea())
+        }
+    }
+
+    private func resumeDeferredExternalOpen() {
+        guard deferredExternalOpen,
+              !JobGate.sharing, !JobGate.confirmingCleanup,
+              !JobGate.modalAlert else { return }
+        deferredExternalOpen = false
+        section = .decrypt
+    }
+}

@@ -1,131 +1,294 @@
 import SwiftUI
 
-struct HistoryView: View {
-    @EnvironmentObject private var store: RecordStore
-    @Environment(\.editMode) private var editMode
-    @State private var searchText = ""
+/// 记录模块状态：搜索、选中、删记录确认、清理闸门镜像。
+/// 删记录统一先确认（防误删连带结果文件），确认后才真删。
+@MainActor
+final class HistorySession: ObservableObject {
+    @Published var searchText = ""
+    @Published var selectedRecordID: UUID?
+    @Published var pendingDelete: [DecryptRecord] = []
+    @Published var showingDeleteConfirm = false
     /// JobGate 镜像：清理确认/清理期间禁用记录删除，免得确认数字
     /// 对应的结果文件在确认期间被删、或与清理执行互相打架
-    @State private var isCleaning = false
-    @State private var isConfirmingCleanup = false
+    @Published private(set) var isCleaning = false
+    @Published private(set) var isConfirmingCleanup = false
 
-    private var filteredRecords: [DecryptRecord] {
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-        if query.isEmpty { return store.records }
-        return store.records.filter { record in
-            record.fileName.localizedCaseInsensitiveContains(query)
-                || (record.outputFileName?.localizedCaseInsensitiveContains(query) ?? false)
+    var deleteDisabled: Bool {
+        isCleaning || isConfirmingCleanup
+            || JobGate.cleaning || JobGate.confirmingCleanup
+    }
+
+    func pageAppeared() {
+        isCleaning = JobGate.cleaning
+        isConfirmingCleanup = JobGate.confirmingCleanup
+    }
+
+    func handleBroadcast(_ name: Notification.Name) {
+        switch name {
+        case .cleanupConfirmEnded:
+            isConfirmingCleanup = false
+        case .storageCleaned:
+            isCleaning = false
+            isConfirmingCleanup = false
+        default:
+            break
         }
+    }
+
+    func requestDelete(_ targets: [DecryptRecord]) {
+        guard !deleteDisabled, !targets.isEmpty else { return }
+        pendingDelete = targets
+        showingDeleteConfirm = true
+    }
+
+    func confirmDelete(store: RecordStore) {
+        let targets = pendingDelete
+        pendingDelete = []
+        showingDeleteConfirm = false
+        guard !deleteDisabled else { return }
+        if let selectedRecordID,
+           targets.contains(where: { $0.id == selectedRecordID }) {
+            self.selectedRecordID = nil
+        }
+        store.removeMany(targets)
+    }
+
+    func cancelDelete() {
+        pendingDelete = []
+        showingDeleteConfirm = false
+    }
+
+    var deleteConfirmMessage: String {
+        if pendingDelete.count == 1, let record = pendingDelete.first {
+            return "删除「\(record.outputFileName ?? record.fileName)」这条记录？结果文件也会一并删除（被其他记录引用或正在使用的除外）。"
+        }
+        return "删除选中的 \(pendingDelete.count) 条记录？结果文件也会一并删除（被其他记录引用或正在使用的除外）。"
+    }
+}
+
+// MARK: - 手机单栏
+
+struct HistoryView: View {
+    @EnvironmentObject private var store: RecordStore
+    @ObservedObject private var session: HistorySession
+    @Environment(\.editMode) private var editMode
+
+    init(session: HistorySession) {
+        _session = ObservedObject(wrappedValue: session)
     }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if store.records.isEmpty {
-                    ContentUnavailableView(
-                        "暂无记录",
-                        systemImage: "clock.arrow.circlepath",
-                        description: Text("解密过的存档会出现在这里，点进去可以再次保存或分享。")
-                    )
-                } else if filteredRecords.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
-                } else {
-                    List {
-                        ForEach(filteredRecords) { record in
-                            NavigationLink {
-                                RecordDetailView(record: record)
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: record.succeeded
-                                          ? "checkmark.circle.fill"
-                                          : "exclamationmark.circle.fill")
-                                        .foregroundStyle(record.succeeded
-                                            ? Color.sdEmerald
-                                            : Color.orange)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(record.outputFileName ?? record.fileName)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                        Text("\(record.sizeText) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                }
-                            }
-                        }
-                        .onDelete { offsets in
-                            // 清理确认/清理期间禁用删除（deleteDisabled
-                            // 之外再兜底，编辑模式批量删也走这里）
-                            guard !isCleaning, !isConfirmingCleanup,
-                                  !JobGate.cleaning,
-                                  !JobGate.confirmingCleanup else { return }
-                            // 先收集再删：逐个删会让 filteredRecords 下标错位
-                            let targets = offsets.map { filteredRecords[$0] }
-                            store.removeMany(targets)
-                        }
-                        .deleteDisabled(isCleaning || isConfirmingCleanup)
-                    }
+            HistoryList(session: session, showsDetailLinks: true)
+                .navigationTitle("记录")
+                .toolbar {
+                    if !filteredRecords.isEmpty { EditButton() }
                 }
-            }
-            .frame(maxWidth: 980)
-            .frame(maxWidth: .infinity)
-            .searchable(text: $searchText, prompt: "搜索文件名")
-            .scrollContentBackground(.hidden)
-            .background(
-                Color.sdBackground
-                .ignoresSafeArea()
-            )
-            .navigationTitle("记录")
-            // 搜索无结果时不显示编辑按钮（列表为空，点了没反应）
-            .toolbar { if !filteredRecords.isEmpty { EditButton() } }
-            .onAppear {
-                isCleaning = JobGate.cleaning
-                isConfirmingCleanup = JobGate.confirmingCleanup
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .cleanupConfirmEnded)) { _ in
-                isConfirmingCleanup = false
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .storageCleaned)) { _ in
-                isCleaning = false
-                isConfirmingCleanup = false
-            }
-            .onChange(of: filteredRecords.isEmpty) { _, isEmpty in
-                // 编辑模式中删光/搜空后 EditButton 消失，editMode
-                // 还挂着 active，新记录进来会莫名处于编辑状态
-                if isEmpty { editMode?.wrappedValue = .inactive }
-            }
+                .modifier(HistoryDeleteConfirm(session: session))
+                .onAppear { session.pageAppeared() }
+                .onReceive(NotificationCenter.default.publisher(for: .cleanupConfirmEnded)) { _ in
+                    session.handleBroadcast(.cleanupConfirmEnded)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .storageCleaned)) { _ in
+                    session.handleBroadcast(.storageCleaned)
+                }
+                .onChange(of: filteredRecords.isEmpty) { _, isEmpty in
+                    // 编辑模式中删光/搜空后 EditButton 消失，editMode
+                    // 还挂着 active，新记录进来会莫名处于编辑状态
+                    if isEmpty { editMode?.wrappedValue = .inactive }
+                }
         }
     }
+
+    private var filteredRecords: [DecryptRecord] {
+        HistoryList.filtered(store.records, query: session.searchText)
+    }
 }
+
+// MARK: - iPad 中栏：记录列表
+
+struct HistoryListColumn: View {
+    @ObservedObject private var session: HistorySession
+
+    init(session: HistorySession) {
+        _session = ObservedObject(wrappedValue: session)
+    }
+
+    var body: some View {
+        HistoryList(session: session, showsDetailLinks: false)
+            .navigationTitle("记录")
+            .modifier(HistoryDeleteConfirm(session: session))
+            .onAppear { session.pageAppeared() }
+            .onReceive(NotificationCenter.default.publisher(for: .cleanupConfirmEnded)) { _ in
+                session.handleBroadcast(.cleanupConfirmEnded)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .storageCleaned)) { _ in
+                session.handleBroadcast(.storageCleaned)
+            }
+    }
+}
+
+// MARK: - 列表本体（手机/iPad 共用）
+
+private struct HistoryList: View {
+    @EnvironmentObject private var store: RecordStore
+    @ObservedObject var session: HistorySession
+    /// 手机点行进详情页；iPad 点行在右栏显示详情
+    let showsDetailLinks: Bool
+
+    static func filtered(_ records: [DecryptRecord], query: String) -> [DecryptRecord] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return records }
+        return records.filter { record in
+            record.fileName.localizedCaseInsensitiveContains(trimmed)
+                || (record.outputFileName?.localizedCaseInsensitiveContains(trimmed) ?? false)
+        }
+    }
+
+    private var filteredRecords: [DecryptRecord] {
+        Self.filtered(store.records, query: session.searchText)
+    }
+
+    var body: some View {
+        Group {
+            if store.records.isEmpty {
+                ContentUnavailableView {
+                    Label("暂无记录", systemImage: "clock.arrow.circlepath")
+                } description: {
+                    Text("解密过的存档会出现在这里，点进去可以再次保存或分享。")
+                }
+            } else if filteredRecords.isEmpty {
+                ContentUnavailableView.search(text: session.searchText)
+            } else {
+                List {
+                    ForEach(filteredRecords) { record in
+                        row(record)
+                    }
+                    .onDelete { offsets in
+                        // 先收集再确认：逐个删会让下标错位，
+                        // 确认前不真删（删记录统一确认）
+                        let targets = offsets.map { filteredRecords[$0] }
+                        session.requestDelete(targets)
+                    }
+                    .deleteDisabled(session.deleteDisabled)
+                }
+                .listStyle(.insetGrouped)
+            }
+        }
+        .searchable(text: $session.searchText, prompt: "搜索文件名")
+        .scrollContentBackground(.hidden)
+        .background(SDTheme.paper.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private func row(_ record: DecryptRecord) -> some View {
+        if showsDetailLinks {
+            NavigationLink {
+                RecordDetailView(record: record, session: session)
+            } label: {
+                rowLabel(record)
+            }
+        } else {
+            Button {
+                session.selectedRecordID = record.id
+            } label: {
+                rowLabel(record)
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(
+                session.selectedRecordID == record.id
+                    ? SDTheme.selectedFill : SDTheme.card
+            )
+            .accessibilityAddTraits(
+                session.selectedRecordID == record.id ? .isSelected : []
+            )
+        }
+    }
+
+    private func rowLabel(_ record: DecryptRecord) -> some View {
+        HStack(spacing: SDTheme.Space.group) {
+            Image(systemName: record.succeeded
+                ? "checkmark.circle.fill"
+                : "exclamationmark.circle.fill")
+                .foregroundStyle(record.succeeded ? SDTheme.success : SDTheme.danger)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.outputFileName ?? record.fileName)
+                    .foregroundStyle(SDTheme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("\(record.sizeText) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(SDTheme.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            Spacer(minLength: 0)
+            StatusChip(
+                text: record.succeeded ? "成功" : "失败",
+                color: record.succeeded ? SDTheme.success : SDTheme.danger
+            )
+        }
+        .padding(.vertical, SDTheme.Space.hair)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 删记录确认（列表左滑/编辑删除共用，详情页另有同口径确认）。
+private struct HistoryDeleteConfirm: ViewModifier {
+    @EnvironmentObject private var store: RecordStore
+    @ObservedObject var session: HistorySession
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                "删除记录？",
+                isPresented: $session.showingDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("删除", role: .destructive) {
+                    session.confirmDelete(store: store)
+                }
+                Button("取消", role: .cancel) {
+                    session.cancelDelete()
+                }
+            } message: {
+                Text(session.deleteConfirmMessage)
+            }
+    }
+}
+
+// MARK: - 记录详情
 
 /// 记录详情：转换时间、源文件、结果文件，可再次保存 / 分享。
 struct RecordDetailView: View {
     @EnvironmentObject private var store: RecordStore
     @Environment(\.dismiss) private var dismiss
     let record: DecryptRecord
+    @ObservedObject private var session: HistorySession
+    /// iPad 右栏没有导航返回，删后只清选中；手机删后回列表
+    var dismissAfterDelete = true
 
-    /// 设置里清理存储后递增，强制重算结果文件是否存在，
-    /// 避免详情页还挂着已被删掉文件的分享入口。
+    /// 设置里清理存储后递增，强制重算结果文件是否存在
     @State private var refreshTick = 0
     @State private var showingShare = false
     /// 分享目标在点按时存下来，sheet 挂在 List 层级：
-    /// 结果文件分支被移除（清理/外部删除）时 sheet 与 onChange 不会
-    /// 跟着分支一起消失，JobGate.sharing 不会卡死。
-    @State private var shareURL: URL? = nil
-    /// 本页是否持有分享闸门计数，保证 begin/end 严格配对、不重复释放
+    /// 结果分支被移除时 sheet 与 onChange 不会跟着消失，
+    /// JobGate.sharing 不会卡死。
+    @State private var shareURL: URL?
+    /// 本页是否持有分享闸门计数，保证 begin/end 严格配对
     @State private var shareGateHeld = false
-    /// JobGate 的可观察镜像：清理/清理确认期间禁用分享入口
-    @State private var isCleaning = false
-    @State private var isConfirmingCleanup = false
+    @State private var showingDeleteConfirm = false
     @Environment(\.scenePhase) private var scenePhase
 
-    private let emerald: Color = Color.sdEmerald
+    init(record: DecryptRecord, session: HistorySession, dismissAfterDelete: Bool = true) {
+        self.record = record
+        _session = ObservedObject(wrappedValue: session)
+        self.dismissAfterDelete = dismissAfterDelete
+    }
 
     /// 结果文件存在且大小与记录相符才算这条记录的结果：
-    /// 同名文件可能已被清理后重建，大小不符说明不是这份，
-    /// 不能挂分享入口（只在点按时查会留下一个点了没反应的按钮）。
+    /// 同名文件可能已被清理后重建，大小不符说明不是这份。
     private var verifiedOutputURL: URL? {
         guard let url = record.existingOutputURL else { return nil }
         guard let outputSize = record.outputSize else { return url }
@@ -138,22 +301,24 @@ struct RecordDetailView: View {
         let _ = refreshTick
         return List {
             Section {
-                HStack(spacing: 12) {
+                HStack(spacing: SDTheme.Space.group) {
                     Image(systemName: record.succeeded
-                          ? "lock.open.fill" : "exclamationmark.triangle.fill")
+                        ? "lock.open.fill" : "exclamationmark.triangle.fill")
                         .font(.title2)
-                        .foregroundStyle(record.succeeded ? emerald : Color.orange)
+                        .foregroundStyle(record.succeeded ? SDTheme.success : SDTheme.danger)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(record.succeeded ? "转换成功" : "转换失败")
-                            .font(.headline)
+                            .font(SDTheme.serifHeadline(19))
+                            .foregroundStyle(SDTheme.ink)
                         Text(record.outputFileName ?? record.fileName)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SDTheme.muted)
                             .lineLimit(2)
                             .truncationMode(.tail)
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, SDTheme.Space.hair)
             }
 
             Section("转换信息") {
@@ -179,20 +344,12 @@ struct RecordDetailView: View {
             Section("结果文件") {
                 if verifiedOutputURL != nil {
                     Button {
-                        // 与删除按钮同口径直查闸门，不能只靠镜像的
-                        // disabled：镜像靠 onAppear/广播同步，过期时
-                        // 分享面板会开进清理确认期间
-                        guard !isCleaning, !isConfirmingCleanup,
-                              !JobGate.cleaning,
-                              !JobGate.confirmingCleanup else { return }
-                        // 点按时再确认一次文件还在且仍是这份，
-                        // 别分享已被删或已被同名重建的结果
+                        // 与删除同口径直查闸门，不能只靠镜像 disabled
+                        guard !session.deleteDisabled else { return }
+                        // 点按时再确认文件还在且仍是这份
                         if let url = verifiedOutputURL {
                             shareURL = url
-                            // 分享闸门同步占住，不能等 onChange 落账：
-                            // 点按与 onChange 之间外部文件到达会误判
-                            // 没面板、切 tab 把分享顶掉。onChange 见
-                            // 已持有不重复计数。
+                            // 分享闸门同步占住，不能等 onChange 落账
                             if !shareGateHeld {
                                 shareGateHeld = true
                                 JobGate.beginSharing()
@@ -203,52 +360,62 @@ struct RecordDetailView: View {
                         }
                     } label: {
                         Label("保存 / 分享结果文件", systemImage: "square.and.arrow.up")
-                            .foregroundStyle(emerald)
+                            .foregroundStyle(SDTheme.orangeText)
                     }
-                    .disabled(isCleaning || isConfirmingCleanup)
+                    .disabled(session.deleteDisabled)
                     Text("可以存到「文件」、发给朋友，或直接用 Minecraft 打开导入。")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SDTheme.muted)
                 } else if record.succeeded, record.existingOutputURL != nil {
-                    // 同名文件还在但大小与记录不符：是后来重建的
-                    // 另一份，不能当这条记录的结果分享，删这条
-                    // 记录也不会删它
                     Label("结果文件已被同名文件取代", systemImage: "doc.questionmark")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SDTheme.muted)
                     Text("同名文件大小与这条记录不符，不是这条记录生成的那份，所以不在这里分享。重新解密一次后就能再次保存。")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SDTheme.muted)
                 } else if record.succeeded {
                     Label("结果文件已不在本机", systemImage: "doc.questionmark")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SDTheme.muted)
                     Text("结果文件可能已在设置里被清理，或这条是旧版本留下的记录。重新解密一次后就能在这里再次保存。")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SDTheme.muted)
                 } else {
                     Label("没有生成结果文件", systemImage: "xmark.circle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SDTheme.muted)
                 }
             }
 
             Section {
                 Button(role: .destructive) {
-                    // 清理确认/清理期间禁用：确认数字对应的结果
-                    // 文件不能在确认期间被记录删除带走
-                    guard !isCleaning, !isConfirmingCleanup,
-                          !JobGate.cleaning,
-                          !JobGate.confirmingCleanup else { return }
-                    store.remove(record)
-                    dismiss()
+                    guard !session.deleteDisabled else { return }
+                    showingDeleteConfirm = true
                 } label: {
                     Label("删除这条记录", systemImage: "trash")
                 }
-                .disabled(isCleaning || isConfirmingCleanup)
+                .disabled(session.deleteDisabled)
             }
         }
-        .frame(maxWidth: 980)
-        .frame(maxWidth: .infinity)
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(SDTheme.paper.ignoresSafeArea())
         .navigationTitle("记录详情")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            "删除记录？",
+            isPresented: $showingDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                guard !session.deleteDisabled else { return }
+                if session.selectedRecordID == record.id {
+                    session.selectedRecordID = nil
+                }
+                store.remove(record)
+                if dismissAfterDelete { dismiss() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("删除「\(record.outputFileName ?? record.fileName)」这条记录？结果文件也会一并删除（被其他记录引用或正在使用的除外）。")
+        }
         .sheet(isPresented: $showingShare) {
             if let shareURL {
                 ShareSheet(items: [shareURL])
@@ -273,10 +440,7 @@ struct RecordDetailView: View {
         }
         .onDisappear {
             // 兜底：视图被移除时 sheet 的 onChange 可能不再回调，
-            // 闸门计数必须在这里释放，不能卡死外部文件入队。
-            // 广播也必须在这里发：onChange 不回调时只放闸门不广播，
-            // 暂存的外部文件没人排水，会一直挂着。onChange 若也
-            // 回调会重复广播，排水/补呈现都是幂等的，无害。
+            // 闸门计数与广播必须在这里释放/发出，不能卡死排水
             if showingShare {
                 showingShare = false
                 if shareGateHeld {
@@ -289,23 +453,19 @@ struct RecordDetailView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .storageCleaned)) { _ in
-            isCleaning = false
-            isConfirmingCleanup = false
+            session.handleBroadcast(.storageCleaned)
             refreshTick += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .cleanupConfirmEnded)) { _ in
-            isConfirmingCleanup = false
+            session.handleBroadcast(.cleanupConfirmEnded)
         }
         .onAppear {
-            isCleaning = JobGate.cleaning
-            isConfirmingCleanup = JobGate.confirmingCleanup
+            session.pageAppeared()
             refreshTick += 1
         }
         .onChange(of: scenePhase) { _, phase in
-            // 从「文件」App 删了结果再回来，分享入口不能还挂着
             if phase == .active {
-                isCleaning = JobGate.cleaning
-                isConfirmingCleanup = JobGate.confirmingCleanup
+                session.pageAppeared()
                 refreshTick += 1
             }
         }

@@ -4,44 +4,68 @@
 // 截图进 artifact。拦：点开闪退、入口死按钮（不可点/点了没反应）、
 // 深浅模式、安全区/布局（每屏截图）。真机项（签名安装/玻璃折射/震动）不在此列。
 //
-// App 侧标识（ContentView）：homeRoot 首屏标志、tabDecrypt/tabHistory/tabSettings
-// 胶囊菜单三入口、windowCollapse/windowReset/windowClose 窗口按钮、statusBar。
-// 开屏约 2.2 秒且期间主页 accessibilityHidden，首屏断言等它消失后才成立。
-// 深浅模式走 workflow 的 simctl ui appearance（App 用语义色跟随系统），
-// 不需要 App 侧 DEBUG 开关；SIM_APPEARANCE 仅作记录传给 App，App 可忽略。
+// App 侧标识：homeRoot 首屏标志（解密页衬线大标题）、
+// tabDecrypt/tabHistory/tabSettings 三入口（手机系统 TabView 的
+// tabItem 标签、iPad 侧栏行）、statusBar 状态汇总行。
+// 旧窗口外壳已全拆，其窗口按钮与恢复入口标识随之删除，
+// 本测试不再断言它们。
+// 开屏引导首次一遍：验收运行传 SIM_ACCEPTANCE=1，App 跳过引导
+// 直达首屏（不写已看标记）；若引导仍出现，测试点「跳过」兜底。
+// 深浅模式走 workflow 的 simctl ui appearance（App 用语义色跟随系统）。
 // iPhone 锁竖屏：横屏测试转不过去时明说未验，不假装测过。
 
 import XCTest
 
 final class SimAcceptanceUITests: XCTestCase {
 
-    // MARK: - 占位符（改这里）
-
     /// 首屏标志元素 identifier：它出现 = App 没闪退且首屏渲染出来了
     private let homeIdentifier = "homeRoot"
 
-    /// 主要入口 identifier，按用户实际使用顺序排
-    private let entryIdentifiers = [
-        "tabDecrypt",
-        "tabHistory",
-        "tabSettings",
+    /// 主要入口 identifier 与标签，按用户实际使用顺序排
+    private let entries: [(identifier: String, label: String)] = [
+        ("tabDecrypt", "解密"),
+        ("tabHistory", "记录"),
+        ("tabSettings", "设置"),
     ]
 
-    /// 单个元素最长等待秒数。模拟器冷启动慢，给足；超时即判失败，不无限等。
-    private let elementTimeout: TimeInterval = 25  // 含开屏约 2.2 秒 + 模拟器冷启动
+    /// 单个元素最长等待秒数。模拟器冷启动慢，给足；超时即判失败。
+    private let elementTimeout: TimeInterval = 25
 
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
-        continueAfterFailure = false  // 首屏都起不来，后面不用测了，直接报
+        continueAfterFailure = false
         app = XCUIApplication()
-        // 深浅模式约定：workflow 用 SIM_APPEARANCE 环境变量传进来
         if let appearance = ProcessInfo.processInfo.environment["SIM_APPEARANCE"] {
             app.launchEnvironment["SIM_APPEARANCE"] = appearance
         }
-        // 告诉 App 这是验收运行：可用来关动画/跳过首启引导/灌测试数据（App 侧按需实现）
+        // 告诉 App 这是验收运行：跳过首启引导直达首屏
         app.launchEnvironment["SIM_ACCEPTANCE"] = "1"
         app.launch()
+        dismissOnboardingIfNeeded()
+    }
+
+    /// 引导兜底：SIM_ACCEPTANCE 未生效时点「跳过」进首屏，
+    /// 不让验收卡在引导页假报首屏缺失。
+    private func dismissOnboardingIfNeeded() {
+        let skip = app.buttons["onboardingSkip"]
+        if skip.waitForExistence(timeout: 3), skip.isHittable {
+            skip.tap()
+        }
+    }
+
+    /// 入口元素：优先 identifier（iPad 侧栏行），
+    /// 手机系统 TabView 找不到时回退 tabBars 按标签找。
+    private func entryElement(identifier: String, label: String) -> XCUIElement {
+        let byIdentifier = app.descendants(matching: .any)[identifier]
+        if byIdentifier.exists, byIdentifier.isHittable {
+            return byIdentifier
+        }
+        let tabButton = app.tabBars.buttons[label]
+        if tabButton.exists {
+            return tabButton
+        }
+        return byIdentifier
     }
 
     // MARK: - 第一关：点开不闪退、首屏真出来
@@ -51,11 +75,11 @@ final class SimAcceptanceUITests: XCTestCase {
         XCTAssertTrue(
             home.waitForExistence(timeout: elementTimeout),
             "首屏标志元素 \(homeIdentifier) \(Int(elementTimeout)) 秒内没出现："
-                + "要么启动闪退，要么卡在开屏/加载。先看 artifact 里的崩溃日志和启动截图。")
+                + "要么启动闪退，要么卡在引导/加载。先看 artifact 里的崩溃日志和启动截图。")
         screenshot(named: "01-home")
     }
 
-    // MARK: - 第一关半：横屏空间（固定栏占比/左右安全区最容易翻车）
+    // MARK: - 第一关半：横屏空间
 
     func testLandscapeLayout() {
         let home = app.descendants(matching: .any)[homeIdentifier]
@@ -66,7 +90,7 @@ final class SimAcceptanceUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         screenshot(named: "01b-home-landscape")
         if app.frame.width <= app.frame.height {
-            // App 锁竖屏时转不过去：明说横屏未验，不假装测过，也不误判失败
+            // App 锁竖屏时转不过去：明说横屏未验，不假装测过
             let note = XCTAttachment(string: "旋转后仍是竖屏（\(Int(app.frame.width))x\(Int(app.frame.height))），App 可能锁竖屏，横屏布局本轮未验")
             note.name = "landscape-not-verified"
             note.lifetime = .keepAlways
@@ -79,87 +103,77 @@ final class SimAcceptanceUITests: XCTestCase {
     // MARK: - 第二关：主要入口逐个点，每屏截图
 
     func testTraverseMainEntries() {
-        // 入口列表为空/重复时遍历会空转假绿，先把模板本身查清
-        XCTAssertFalse(entryIdentifiers.isEmpty, "entryIdentifiers 是空的：没填入口等于没测，先按占位符清单填")
-        XCTAssertEqual(Set(entryIdentifiers).count, entryIdentifiers.count,
-                       "entryIdentifiers 有重复：重复入口会重复点、漏掉真入口")
+        XCTAssertFalse(entries.isEmpty, "entries 是空的：没填入口等于没测")
+        XCTAssertEqual(
+            Set(entries.map(\.identifier)).count, entries.count,
+            "entries 有重复 identifier：重复入口会重复点、漏掉真入口")
         let home = app.descendants(matching: .any)[homeIdentifier]
         XCTAssertTrue(home.waitForExistence(timeout: elementTimeout), "首屏没起来，遍历无意义")
 
-        for (index, identifier) in entryIdentifiers.enumerated() {
-            let entry = app.descendants(matching: .any)[identifier]
+        for (index, entry) in entries.enumerated() {
+            let element = entryElement(
+                identifier: entry.identifier, label: entry.label)
             XCTAssertTrue(
-                entry.waitForExistence(timeout: elementTimeout),
-                "入口 \(identifier) 不存在：identifier 没加，或入口被改版弄丢了")
-            // 死按钮检测核心：存在 ≠ 能点。被透明层/底栏/压暗层盖住时 isHittable 为 false，
-            // 这正是历史上「按钮都在就是点不动」的机器可查版本。
+                element.waitForExistence(timeout: elementTimeout),
+                "入口 \(entry.identifier)（\(entry.label)）不存在：identifier 没加，或入口被改版弄丢了")
+            // 死按钮检测核心：存在 ≠ 能点。被覆盖层/底栏盖住时
+            // isHittable 为 false，正是「按钮都在就是点不动」的机器可查版。
             XCTAssertTrue(
-                entry.isHittable,
-                "入口 \(identifier) 存在但不可点（isHittable=false）："
+                element.isHittable,
+                "入口 \(entry.identifier) 存在但不可点（isHittable=false）："
                     + "多半被覆盖层/手势层/安全区外区域挡住，看截图确认")
             let beforeShot = index > 0 ? app.screenshot().pngRepresentation : Data()
-            entry.tap()
-            // 等页面切换落稳再截图，避免截到转场中间帧
+            element.tap()
             _ = app.wait(for: .runningForeground, timeout: 2)
             Thread.sleep(forTimeInterval: 0.8)
-            // 死按钮的另一面: 能点但点了没反应。入口(除第一个当前页入口)点完
-            // 画面必须变; 像素一模一样就是没导航/没弹层, 别让它假绿。
-            // 若某入口本就是同页动作(收藏/开关), 把它移出 entryIdentifiers 单独写测试。
+            // 能点但点了没反应同样算死按钮：入口（除当前页）点完画面必须变
             if index > 0 {
                 XCTAssertNotEqual(
                     beforeShot, app.screenshot().pngRepresentation,
-                    "入口 \(identifier) 点完画面没变：按钮能点但没反应，或 returnHome 后本就停在该页")
+                    "入口 \(entry.identifier) 点完画面没变：按钮能点但没反应")
             }
-            screenshot(named: String(format: "%02d-entry-%@", index + 2, identifier))
-            returnHome(after: identifier)
+            screenshot(named: String(format: "%02d-entry-%@", index + 2, entry.identifier))
+            returnHome(after: entry.identifier)
         }
     }
 
-    // MARK: - 第三关：当前屏所有可见按钮都得能点
+    // MARK: - 第三关：外壳入口都得能点
 
     func testVisibleButtonsAreHittable() {
         let home = app.descendants(matching: .any)[homeIdentifier]
         XCTAssertTrue(home.waitForExistence(timeout: elementTimeout), "首屏没起来")
 
-        // 只查带 identifier 的外壳按钮（胶囊菜单+窗口按钮）：TabView 保活会让
-        // 其它页的按钮也留在无障碍树里且被当前页盖住，全量扫会把它们误判死按钮。
-        // 各页内容按钮靠入口遍历+截图覆盖；给内容按钮加 identifier 后可扩到这里。
-        let shellIdentifiers = ["tabDecrypt", "tabHistory", "tabSettings",
-                                "windowCollapse", "windowReset", "windowClose"]
-        let buttons = shellIdentifiers.map { app.buttons[$0] }
-        XCTAssertEqual(buttons.filter { $0.exists }.count, shellIdentifiers.count,
-                       "外壳按钮 identifier 缺失：\(shellIdentifiers)")
+        // 只查外壳三入口：TabView 保活会让其它页按钮也留在
+        // 无障碍树里且被当前页盖住，全量扫会误判死按钮。
         var dead: [String] = []
         var smallTargets: [String] = []
-        for button in buttons where button.exists && button.isEnabled {
-            let frame = button.frame
-            // 只查大半个身子在屏幕内的：贴边露一截的按钮中心点本就点不到，
-            // 算死按钮是误报（滚动区边缘常见）
+        for entry in entries {
+            let element = entryElement(
+                identifier: entry.identifier, label: entry.label)
+            XCTAssertTrue(
+                element.waitForExistence(timeout: elementTimeout),
+                "外壳入口 \(entry.identifier) 缺失")
+            guard element.isEnabled else { continue }
+            let frame = element.frame
             let visible = frame.intersection(app.frame)
             guard !visible.isNull,
                   visible.width * visible.height >= frame.width * frame.height * 0.5
             else { continue }
-            // 尺寸为零的隐藏占位不算
             guard frame.width > 1, frame.height > 1 else { continue }
-            // 触摸目标小于 44pt 只记录不判死：系统按钮常有超出 frame 的命中区，
-            // frame 小不等于点不准；但自研小按钮要靠这份名单人工核对截图。
             if frame.width < 44 || frame.height < 44 {
-                let name = !button.identifier.isEmpty ? button.identifier
-                    : (!button.label.isEmpty ? button.label : "无名按钮@\(button.frame)")
-                smallTargets.append("\(name) \(Int(frame.width))x\(Int(frame.height))pt")
+                smallTargets.append(
+                    "\(entry.identifier) \(Int(frame.width))x\(Int(frame.height))pt")
             }
-            if !button.isHittable {
-                let name = !button.identifier.isEmpty ? button.identifier
-                    : (!button.label.isEmpty ? button.label : "无名按钮@\(button.frame)")
-                dead.append(name)
+            if !element.isHittable {
+                dead.append(entry.identifier)
             }
         }
         XCTAssertTrue(
             dead.isEmpty,
-            "首屏有 \(dead.count) 个可见但不可点的按钮：\(dead.joined(separator: ", "))。"
+            "首屏有 \(dead.count) 个可见但不可点的入口：\(dead.joined(separator: ", "))。"
                 + "查覆盖层触摸吞没/底栏整层挡顶部那类老问题。")
         if !smallTargets.isEmpty {
-            let note = XCTAttachment(string: "小于 44pt 的可见按钮（只记录不判死，人工核对命中区）:\n"
+            let note = XCTAttachment(string: "小于 44pt 的可见入口（只记录不判死，人工核对命中区）:\n"
                 + smallTargets.joined(separator: "\n"))
             note.name = "small-touch-targets"
             note.lifetime = .keepAlways
@@ -170,11 +184,10 @@ final class SimAcceptanceUITests: XCTestCase {
 
     // MARK: - 工具
 
-    /// 回解密页并断言真回去了：胶囊菜单结构，点 tabDecrypt。
-    /// 不断言的话状态漂移会拖到后面入口才报，定位不到是哪一步没回去。
+    /// 回解密页并断言真回去了，不断言状态漂移会拖到后面才报。
     private func returnHome(after identifier: String) {
         if identifier != "tabDecrypt" {
-            let homeTab = app.descendants(matching: .any)["tabDecrypt"]
+            let homeTab = entryElement(identifier: "tabDecrypt", label: "解密")
             XCTAssertTrue(homeTab.waitForExistence(timeout: 5),
                           "回程入口 tabDecrypt 不存在")
             XCTAssertTrue(homeTab.isHittable, "回程入口 tabDecrypt 不可点")
@@ -183,11 +196,9 @@ final class SimAcceptanceUITests: XCTestCase {
         }
         let home = app.descendants(matching: .any)[homeIdentifier]
         XCTAssertTrue(home.waitForExistence(timeout: 5),
-                      "点完入口 \(identifier) 后首屏标志 \(homeIdentifier) 不出现：子页卡住或面板被关")
+                      "点完入口 \(identifier) 后首屏标志 \(homeIdentifier) 不出现：子页卡住")
     }
 
-    /// 截图存 XCTAttachment，workflow 用 xcresulttool 导出进 artifact。
-    /// lifetime 必须 keepAlways，否则测试通过后附件会被删，等于没截。
     private func screenshot(named name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

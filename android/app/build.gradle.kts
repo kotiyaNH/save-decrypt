@@ -88,9 +88,9 @@ android {
 
     defaultConfig {
         applicationId = "ci.kz.kotiya.savedecrypt"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 37
-        versionCode = 7
+        versionCode = 8
         versionName = "2.0.1"
         if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
     }
@@ -100,7 +100,14 @@ android {
             if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
         }
         release {
-            isMinifyEnabled = false
+            // 无反射/动态类加载（引擎纯 Java、JSON 走系统 org.json），
+            // 开代码压缩+资源收缩；入口与 FileProvider 由 manifest 保留。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
         }
     }
@@ -121,18 +128,35 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
 tasks.named("preBuild") {
     dependsOn(decodeIcon)
 }
 
 dependencies {
-    val bom = platform("androidx.compose:compose-bom:2024.12.01")
+    val bom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(bom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // 最新两个库：Mochi Compose 0.7.0（官方 feice11，地图画同款坐标；
+    // 管主题令牌/正文实色卡/列表设置/G2 连续圆角）
+    implementation("io.github.feice11:mochi-compose:0.7.0")
+    // Glasmio 0.1.7（NEORUAA，Apache-2.0；管玻璃底栏/按钮/分段/
+    // 开关透镜，只加 glasmio-ui，绝不加 glasmio-icons
+    // ——其 SF Symbols 几何含 Apple 版权内容，图标走自有线形集）
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7") {
+        // glasmio-glass 把 glasmio-icons 列为传递依赖，其 SF Symbols
+        // 字形约 71MB 且含 Apple CoreGlyphs 几何（不在 Apache-2.0 内）。
+        // 根治：整个排除传递依赖，菜单自研不用 GlasmioMenu。
+        exclude(group = "io.github.neoruaa.glasmio", module = "glasmio-icons")
+    }
 }

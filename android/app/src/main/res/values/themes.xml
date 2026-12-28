@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 浅色冷启动：浅灰 windowBackground+深色状态栏图标，不闪黑 -->
+    <!-- 浅色冷启动：奶油纸 windowBackground+深色状态栏图标，不闪黑 -->
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#F2F2F7</item>
-        <item name="android:statusBarColor">#F2F2F7</item>
-        <item name="android:navigationBarColor">#F2F2F7</item>
+        <item name="android:windowBackground">#FAF9F5</item>
+        <item name="android:statusBarColor">#FAF9F5</item>
+        <item name="android:navigationBarColor">#FAF9F5</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>

@@ -1,0 +1,414 @@
+package ci.kz.kotiya.savedecrypt
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ui.feice.mochi.basic.MochiTextField
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// 记录模块：列表/搜索/编辑多选/详情/删除确认。
+// 删记录保留确认弹窗（FEATURES D15 定口径）。
+
+@Composable
+internal fun RecordsPane(
+    pal: SdPalette,
+    history: List<HistoryRecord>,
+    onSave: (File) -> Unit,
+    onShare: (File) -> Unit,
+    onDelete: (List<HistoryRecord>) -> Unit,
+    deleteEnabled: Boolean = true,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val selectedIds = rememberSaveable(
+        saver = listSaver(
+            save = { it.toList() },
+            restore = { mutableStateListOf<String>().apply { addAll(it) } },
+        )
+    ) { mutableStateListOf<String>() }
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<List<HistoryRecord>?>(null) }
+
+    BackHandler(enabled = detailId != null) { detailId = null }
+    BackHandler(enabled = detailId == null && editing) {
+        editing = false
+        selectedIds.clear()
+    }
+
+    val detail = history.firstOrNull { it.id == detailId }
+    if (detail != null) {
+        RecordDetail(
+            pal = pal,
+            record = detail,
+            onBack = { detailId = null },
+            onSave = onSave,
+            onShare = onShare,
+            onDelete = { pendingDelete = listOf(detail) },
+            deleteEnabled = deleteEnabled,
+        )
+    } else {
+        val trimmed = query.trim()
+        val filtered = history.filter {
+            trimmed.isEmpty() ||
+                it.sourceName.contains(trimmed, ignoreCase = true) ||
+                it.resultName.contains(trimmed, ignoreCase = true)
+        }
+        Column(
+            Modifier.fillMaxSize().imePadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "记录", color = pal.text, fontSize = 36.sp,
+                    fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (history.isNotEmpty()) {
+                    Row(
+                        Modifier.heightIn(min = 48.dp).clip(MochiCapsule)
+                            .clickable(role = Role.Button) {
+                                editing = !editing
+                                if (!editing) selectedIds.clear()
+                            }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (editing) "完成" else "编辑",
+                            color = pal.accentText, fontSize = 16.sp,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            KeyToothMark(pal)
+            Spacer(Modifier.height(16.dp))
+            MochiTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "搜索文件名",
+                singleLine = true,
+                error = null,
+            )
+            Spacer(Modifier.height(16.dp))
+            when {
+                history.isEmpty() -> EmptyState(
+                    pal, SdIcon.LIST, "还没有处理记录",
+                    "解密或加密一个存档后，记录会出现在这里。",
+                )
+                filtered.isEmpty() -> EmptyState(
+                    pal, SdIcon.SEARCH, "没有找到匹配的记录", "换个文件名试试。",
+                )
+                else -> {
+                    val timeFormat = remember {
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT)
+                    }
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(filtered, key = { it.id }) { record ->
+                            val checked = selectedIds.contains(record.id)
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(MochiRoundedRectangle(16.dp))
+                                    .background(
+                                        if (editing && checked) pal.selBg
+                                        else pal.panelBg
+                                    )
+                                    .semantics {
+                                        selected = checked
+                                        contentDescription = record.name
+                                    }
+                                    .clickable(role = Role.Button) {
+                                        if (editing) {
+                                            if (checked) {
+                                                selectedIds.remove(record.id)
+                                            } else {
+                                                selectedIds.add(record.id)
+                                            }
+                                        } else {
+                                            detailId = record.id
+                                        }
+                                    }
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (editing) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { value ->
+                                            if (value) selectedIds.add(record.id)
+                                            else selectedIds.remove(record.id)
+                                        },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = SdOrange.Deep,
+                                            checkmarkColor = androidx.compose.ui.graphics.Color.White,
+                                            uncheckedColor = pal.muted,
+                                        ),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                SdGlyph(
+                                    if (record.succeeded) SdIcon.CHECK
+                                    else SdIcon.ERROR,
+                                    if (record.succeeded) pal.success
+                                    else pal.danger,
+                                    Modifier.size(26.dp),
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        record.name, color = pal.text,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold, maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "${record.modeLabel} · " +
+                                            (if (record.succeeded)
+                                                formatSize(record.resultSize)
+                                            else "失败") +
+                                            " · " +
+                                            timeFormat.format(Date(record.timeMillis)),
+                                        color = pal.muted, fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                SdGlyph(
+                                    SdIcon.CHEVRON, pal.muted,
+                                    Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (editing) {
+                        Spacer(Modifier.height(12.dp))
+                        SdGhostButton(
+                            "删除选中的 ${selectedIds.size} 条", pal,
+                            enabled = selectedIds.isNotEmpty() && deleteEnabled,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            pendingDelete =
+                                history.filter { selectedIds.contains(it.id) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val toDelete = pendingDelete
+    if (toDelete != null && toDelete.isNotEmpty()) {
+        SdDialog(
+            pal = pal,
+            title = if (toDelete.size == 1) "删除这条记录？"
+            else "删除这 ${toDelete.size} 条记录？",
+            onDismiss = { pendingDelete = null },
+            confirmLabel = "删除",
+            confirmDanger = true,
+            onConfirm = {
+                onDelete(toDelete)
+                selectedIds.removeAll(toDelete.map { it.id }.toSet())
+                if (detailId != null && toDelete.any { it.id == detailId }) {
+                    detailId = null
+                }
+                pendingDelete = null
+            },
+        ) {
+            Text(
+                "只删 App 里保存的结果文件，不会动你的原存档。",
+                color = pal.muted, fontSize = 14.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(
+    pal: SdPalette,
+    icon: SdIcon,
+    title: String,
+    detail: String,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            SdGlyph(icon, pal.muted, Modifier.size(52.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                title, color = pal.text, fontSize = 18.sp,
+                fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(detail, color = pal.muted, fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun RecordDetail(
+    pal: SdPalette,
+    record: HistoryRecord,
+    onBack: () -> Unit,
+    onSave: (File) -> Unit,
+    onShare: (File) -> Unit,
+    onDelete: () -> Unit,
+    deleteEnabled: Boolean = true,
+) {
+    val context = LocalContext.current
+    val timeFormat = remember {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
+    }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val verified = remember(record.id, record.resultSize, refreshTick) {
+        verifiedResultFile(context, record)
+    }
+    Column(
+        Modifier.fillMaxSize().imePadding()
+            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .verticalScroll(rememberScrollState())
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(48.dp).clip(MochiCapsule)
+                    .semantics { contentDescription = "返回" }
+                    .clickable(role = Role.Button) { onBack() },
+                contentAlignment = Alignment.Center,
+            ) {
+                SdGlyph(SdIcon.BACK, pal.accentText, Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "记录详情", color = pal.text, fontSize = 28.sp,
+                fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        SdCard(pal) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SdGlyph(
+                    if (record.succeeded) SdIcon.CHECK else SdIcon.ERROR,
+                    if (record.succeeded) pal.success else pal.danger,
+                    Modifier.size(30.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        if (record.succeeded) "转换成功" else "转换失败",
+                        color = pal.text, fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "${record.modeLabel} · ${relativeTimeText(record.timeMillis)}",
+                        color = pal.muted, fontSize = 13.sp,
+                    )
+                }
+            }
+            if (!record.succeeded && record.error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(record.error, color = pal.danger, fontSize = 14.sp)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        SdCard(pal) {
+            DetailRow(pal, "转换时间", timeFormat.format(Date(record.timeMillis)))
+            DetailRow(pal, "源文件", record.sourceName.ifEmpty { "—" })
+            DetailRow(
+                pal, "源大小",
+                if (record.sourceSize > 0) formatSize(record.sourceSize) else "—",
+            )
+            DetailRow(pal, "结果文件", record.resultName.ifEmpty { "—" })
+            DetailRow(
+                pal, "结果大小",
+                if (record.resultSize > 0) formatSize(record.resultSize) else "—",
+            )
+            DetailRow(pal, "结果状态", resultFileStatusText(record), last = true)
+        }
+        Spacer(Modifier.height(16.dp))
+        if (verified != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SdGhostButton("保存到…", pal, modifier = Modifier.weight(1f)) {
+                    val file = verifiedResultFile(context, record)
+                    if (file != null) onSave(file) else refreshTick++
+                }
+                SdGhostButton("分享", pal, modifier = Modifier.weight(1f)) {
+                    val file = verifiedResultFile(context, record)
+                    if (file != null) onShare(file) else refreshTick++
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        SdGhostButton(
+            "删除这条记录", pal, enabled = deleteEnabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) { onDelete() }
+    }
+}
+
+@Composable
+private fun DetailRow(
+    pal: SdPalette,
+    label: String,
+    value: String,
+    last: Boolean = false,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(label, color = pal.muted, fontSize = 14.sp,
+            modifier = Modifier.width(96.dp))
+        Text(
+            value, color = pal.text, fontSize = 14.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
+    if (!last) SdDivider(pal)
+}
