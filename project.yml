@@ -61,3 +61,30 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension:
                 - mcworld
+  SaveDecryptUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: SaveDecrypt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ci.kz.kotiya.savedecrypt.uitests
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        TEST_TARGET_NAME: SaveDecrypt
+schemes:
+  SaveDecrypt:
+    build:
+      targets:
+        SaveDecrypt: all
+        SaveDecryptUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - SaveDecryptUITests
+    archive:
+      config: Release
