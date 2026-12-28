@@ -140,9 +140,11 @@ struct WanderingKeyLines: View {
 
 /// 正文实色卡：玻璃只给承载层，正文不用玻璃叠玻璃。
 struct CardModifier: ViewModifier {
+    @Environment(\.sdCompactHeight) private var compactHeight
+
     func body(content: Content) -> some View {
         content
-            .padding(SDTheme.Space.card)
+            .padding(compactHeight ? SDTheme.Space.group : SDTheme.Space.card)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 SDTheme.card,
@@ -204,16 +206,30 @@ struct StatusChip: View {
     }
 }
 
+/// Form/List 节标题：系统默认次级标签色在奶油纸上只有约 3.37:1，
+/// 改用 muted（纸上 5.98:1）保小字对比，字形仍是系统节标题口径。
+struct SDSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(SDTheme.muted)
+            .textCase(nil)
+    }
+}
+
 /// 模块小标题：衬线 + 钥匙齿短线点缀。
 struct ModuleTitle: View {
     @Environment(\.sdAccent) private var accent
+    @Environment(\.sdCompactHeight) private var compactHeight
     let title: String
     var trailing: String? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.tight) {
             Text(title)
-                .font(SDTheme.serifHeadline(19))
+                .font(SDTheme.serifHeadline(compactHeight ? 17 : 19))
                 .foregroundStyle(SDTheme.ink)
             if let trailing {
                 Text(trailing)

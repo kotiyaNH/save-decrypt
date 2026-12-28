@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 
 /// 橙线主题：陶土橙 + 浅色奶油纸 / 深色暖黑，衬线大标题。
-/// 语义色深浅双套，数值经对比度计算（正文 ≥4.5:1）：
-/// 浅：墨 #2B2118/纸 #FAF9F5 = 14.95，次级 #6E5D4C/纸 = 5.98，
-/// 橙字 #A84E2B/纸 = 5.26，主按钮底 #B4552D/白字 = 4.91。
+/// 语义色深浅双套，数值经对比度计算（文字四类底 ≥4.7:1，
+/// 含芯片 14% 合成底）：浅：墨 #2B2118/纸 #FAF9F5 = 14.95，
+/// 次级 #6E5D4C/纸 = 5.98，橙字 #9E4928/纸 = 5.80、
+/// 芯片合成底最差 4.74，主按钮底 #B4552D/白字 = 4.91。
 /// 深：墨 #F3EAE0/暖黑 #1C1712 = 14.95，次级 #B8A48E/暖黑 = 7.40，
 /// 橙字 #E89B78/暖黑 = 7.95。装饰橙线 #D97757 只作线条与大图形，
 /// 不承载小字（浅底上仅 2.96:1）。
@@ -36,7 +37,7 @@ enum SDTheme {
     /// 完好 / 成功
     static let success = dynamic(light: 0x2E6B34, dark: 0x8FCB9B)
     /// 警告 / 旧版加密
-    static let warning = dynamic(light: 0x9A6200, dark: 0xE3B341)
+    static let warning = dynamic(light: 0x895700, dark: 0xE3B341)
     /// 损坏 / 失败
     static let danger = dynamic(light: 0xB3261E, dark: 0xF2B8B5)
 
@@ -136,17 +137,32 @@ struct AccentPalette {
         SDTheme.dynamic(light: selectedLightHex, dark: selectedDarkHex)
     }
 
-    /// 由任意线条色推导整套：文字色向黑/白混到对比达标，
+    /// 由任意线条色推导整套：文字色向黑/白混到四类底全部达标
+    /// （纸/卡/选中底 + 芯片合成底，即文字色 14% 叠卡与叠纸、
+    /// 深色叠深卡与叠暖黑，取差者），下限 4.7 不四舍五入；
     /// 按钮底向黑混到白字达标，选中底向纸/暖黑混浅。
     /// 自定义颜色走这条；预设用预先算好的同口径数值。
     static func derived(fromLineHex hex: UInt32) -> AccentPalette {
-        AccentPalette(
+        let selectedLight = mix(hex, toward: 0xFAF9F5, fraction: 0.85)
+        let selectedDark = mix(hex, toward: 0x1C1712, fraction: 0.78)
+        return AccentPalette(
             lineHex: hex,
-            textLightHex: mixUntilContrast(hex, toward: 0x000000, against: 0xFAF9F5, minimum: 4.8),
-            textDarkHex: mixUntilContrast(hex, toward: 0xFFFFFF, against: 0x1C1712, minimum: 5.0),
-            buttonHex: mixUntilContrast(hex, toward: 0x000000, against: 0xFFFFFF, minimum: 4.8),
-            selectedLightHex: mix(hex, toward: 0xFAF9F5, fraction: 0.85),
-            selectedDarkHex: mix(hex, toward: 0x1C1712, fraction: 0.78)
+            textLightHex: mixUntilContrast(
+                hex, toward: 0x000000,
+                backgrounds: [0xFAF9F5, 0xFFFFFF, selectedLight],
+                chipBases: [0xFFFFFF, 0xFAF9F5], minimum: 4.7
+            ),
+            textDarkHex: mixUntilContrast(
+                hex, toward: 0xFFFFFF,
+                backgrounds: [0x1C1712, 0x2A221B, selectedDark],
+                chipBases: [0x2A221B, 0x1C1712], minimum: 4.7
+            ),
+            buttonHex: mixUntilContrast(
+                hex, toward: 0x000000,
+                backgrounds: [0xFFFFFF], chipBases: [], minimum: 4.8
+            ),
+            selectedLightHex: selectedLight,
+            selectedDarkHex: selectedDark
         )
     }
 
@@ -179,12 +195,40 @@ struct AccentPalette {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
+    /// 芯片合成底对比：文字色以 14% 不透明度叠在底色上
+    /// （StatusChip 的 color.opacity(0.14)），合成按 sRGB 通道
+    /// 线性混合不取整，再算文字色对合成底的对比。
+    private static func chipContrast(_ text: UInt32, over base: UInt32) -> Double {
+        let a = components(text)
+        let b = components(base)
+        func f(_ x: Double) -> Double {
+            x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        let composite = (
+            0.14 * a.0 + 0.86 * b.0,
+            0.14 * a.1 + 0.86 * b.1,
+            0.14 * a.2 + 0.86 * b.2
+        )
+        let chipLuminance = 0.2126 * f(composite.0)
+            + 0.7152 * f(composite.1) + 0.0722 * f(composite.2)
+        let textLuminance = luminance(text)
+        return (max(textLuminance, chipLuminance) + 0.05)
+            / (min(textLuminance, chipLuminance) + 0.05)
+    }
+
+    /// 向 target 逐步混色，直到对全部 backgrounds 与全部
+    /// 芯片合成底（chipBases）的对比都 ≥ minimum。
     private static func mixUntilContrast(
-        _ hex: UInt32, toward target: UInt32, against background: UInt32, minimum: Double
+        _ hex: UInt32, toward target: UInt32,
+        backgrounds: [UInt32], chipBases: [UInt32], minimum: Double
     ) -> UInt32 {
+        func passes(_ candidate: UInt32) -> Bool {
+            backgrounds.allSatisfy { contrast(candidate, $0) >= minimum }
+                && chipBases.allSatisfy { chipContrast(candidate, over: $0) >= minimum }
+        }
         var fraction = 0.0
         var result = hex
-        while contrast(result, background) < minimum, fraction < 0.9 {
+        while !passes(result), fraction < 0.9 {
             fraction += 0.01
             result = mix(hex, toward: target, fraction: fraction)
         }
@@ -193,8 +237,9 @@ struct AccentPalette {
 }
 
 /// 外观预设：默认陶土橙 + 五套莫奈色，线条色与安卓同名同值。
-/// 文字/按钮/选中数值按 derived 同口径预先算好（对比见报告），
-/// 默认陶土橙保留原数值，外观与 2.0.1 完全一致。
+/// 文字数值按 derived 新口径预先算好：四类底（纸/卡/选中/
+/// 芯片合成底）全部 ≥4.7；陶土橙文字只微调一档过芯片底，
+/// 线条色与选中底不变。
 enum AppearancePreset: String, CaseIterable, Identifiable {
     case terracotta = "terracotta"
     case waterLily = "waterLily"
@@ -223,32 +268,32 @@ enum AppearancePreset: String, CaseIterable, Identifiable {
         switch self {
         case .terracotta:
             return AccentPalette(
-                lineHex: 0xD97757, textLightHex: 0xA84E2B, textDarkHex: 0xE89B78,
+                lineHex: 0xD97757, textLightHex: 0x9E4928, textDarkHex: 0xE89B78,
                 buttonHex: 0xB4552D, selectedLightHex: 0xF3E7D8, selectedDarkHex: 0x3A2C20
             )
         case .waterLily:
             return AccentPalette(
-                lineHex: 0x7A7FC4, textLightHex: 0x6569A3, textDarkHex: 0x7E83C6,
+                lineHex: 0x7A7FC4, textLightHex: 0x5A5E91, textDarkHex: 0x999CD2,
                 buttonHex: 0x696DA9, selectedLightHex: 0xE7E7EE, selectedDarkHex: 0x312E39
             )
         case .mistGreen:
             return AccentPalette(
-                lineHex: 0x6FA287, textLightHex: 0x517663, textDarkHex: 0x6FA287,
+                lineHex: 0x6FA287, textLightHex: 0x486958, textDarkHex: 0x7CAA92,
                 buttonHex: 0x537A65, selectedLightHex: 0xE5ECE4, selectedDarkHex: 0x2E362C
             )
         case .sunsetGold:
             return AccentPalette(
-                lineHex: 0xC9973F, textLightHex: 0x8B682B, textDarkHex: 0xC9973F,
+                lineHex: 0xC9973F, textLightHex: 0x7D5E27, textDarkHex: 0xCA9943,
                 buttonHex: 0x8F6B2D, selectedLightHex: 0xF3EADA, selectedDarkHex: 0x42331C
             )
         case .sakura:
             return AccentPalette(
-                lineHex: 0xC97B8E, textLightHex: 0x995D6C, textDarkHex: 0xC97B8E,
+                lineHex: 0xC97B8E, textLightHex: 0x87525F, textDarkHex: 0xD18D9E,
                 buttonHex: 0x9D606F, selectedLightHex: 0xF3E6E6, selectedDarkHex: 0x422D2D
             )
         case .nightBlue:
             return AccentPalette(
-                lineHex: 0x4A6FA5, textLightHex: 0x4A6FA5, textDarkHex: 0x6C8AB6,
+                lineHex: 0x4A6FA5, textLightHex: 0x436495, textDarkHex: 0x8BA3C5,
                 buttonHex: 0x4A6FA5, selectedLightHex: 0xE0E4E9, selectedDarkHex: 0x262A32
             )
         case .custom:
@@ -274,6 +319,20 @@ extension EnvironmentValues {
     var sdAccent: AccentPalette {
         get { self[AccentPaletteKey.self] }
         set { self[AccentPaletteKey.self] = newValue }
+    }
+}
+
+private struct CompactHeightKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// 横屏紧凑高度（iPhone 横屏 verticalSizeClass == .compact），
+    /// RootView 读系统 size class 后注入三页； iPad 恒 regular
+    /// 不受影响。各页据此收紧大标题/卡片间距并限宽 640 居中。
+    var sdCompactHeight: Bool {
+        get { self[CompactHeightKey.self] }
+        set { self[CompactHeightKey.self] = newValue }
     }
 }
 

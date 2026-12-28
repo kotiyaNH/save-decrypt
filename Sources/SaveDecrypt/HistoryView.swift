@@ -72,6 +72,9 @@ struct HistoryView: View {
     @EnvironmentObject private var store: RecordStore
     @ObservedObject private var session: HistorySession
     @Environment(\.editMode) private var editMode
+    @Environment(\.sdCompactHeight) private var compactHeight
+    /// 记录行 -> 详情 zoom 转场的命名空间（与详情同 id 配对）
+    @Namespace private var recordZoom
 
     init(session: HistorySession) {
         _session = ObservedObject(wrappedValue: session)
@@ -79,8 +82,12 @@ struct HistoryView: View {
 
     var body: some View {
         NavigationStack {
-            HistoryList(session: session, showsDetailLinks: true)
+            HistoryList(
+                session: session, showsDetailLinks: true,
+                zoomNamespace: recordZoom
+            )
                 .navigationTitle("记录")
+                .navigationBarTitleDisplayMode(compactHeight ? .inline : .automatic)
                 .toolbar {
                     if !filteredRecords.isEmpty { EditButton() }
                 }
@@ -133,10 +140,13 @@ struct HistoryListColumn: View {
 private struct HistoryList: View {
     @Environment(\.sdAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @EnvironmentObject private var store: RecordStore
     @ObservedObject var session: HistorySession
     /// 手机点行进详情页；iPad 点行在右栏显示详情
     let showsDetailLinks: Bool
+    /// 手机 zoom 转场命名空间；iPad 右栏详情不走转场传 nil
+    var zoomNamespace: Namespace.ID? = nil
 
     static func filtered(_ records: [DecryptRecord], query: String) -> [DecryptRecord] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
@@ -158,6 +168,7 @@ private struct HistoryList: View {
                     Label("暂无记录", systemImage: "clock.arrow.circlepath")
                 } description: {
                     Text("解密过的存档会出现在这里，点进去可以再次保存或分享。")
+                        .foregroundStyle(SDTheme.muted)
                 }
                 .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
             } else if filteredRecords.isEmpty {
@@ -204,11 +215,30 @@ private struct HistoryList: View {
         .searchable(text: $session.searchText, prompt: "搜索文件名")
         .scrollContentBackground(.hidden)
         .background(SDTheme.paper.ignoresSafeArea())
+        // 横屏紧凑：内容限宽 640 居中（iPad regular 不限）
+        .frame(maxWidth: compactHeight ? 640 : .infinity)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
     private func row(_ record: DecryptRecord) -> some View {
-        if showsDetailLinks {
+        if showsDetailLinks, let zoomNamespace {
+            NavigationLink {
+                RecordDetailView(
+                    record: record, session: session, zoomTransition: true
+                )
+                // 减少动态时降级系统默认转场，不做 zoom 缩放
+                .navigationTransition(
+                    reduceMotion
+                        ? .automatic
+                        : .zoom(sourceID: record.id, in: zoomNamespace)
+                )
+            } label: {
+                rowLabel(record)
+            }
+            // 源卡挂最外层，与详情 zoom 同 id（record UUID）
+            .matchedTransitionSource(id: record.id, in: zoomNamespace)
+        } else if showsDetailLinks {
             NavigationLink {
                 RecordDetailView(record: record, session: session)
             } label: {
@@ -257,7 +287,7 @@ private struct HistoryList: View {
                 color: record.succeeded ? SDTheme.success : SDTheme.danger
             )
         }
-        .padding(.vertical, SDTheme.Space.hair)
+        .padding(.vertical, compactHeight ? 2 : SDTheme.Space.hair)
         .accessibilityElement(children: .combine)
     }
 }
@@ -297,6 +327,8 @@ struct RecordDetailView: View {
     @ObservedObject private var session: HistorySession
     /// iPad 右栏没有导航返回，删后只清选中；手机删后回列表
     var dismissAfterDelete = true
+    /// 手机 zoom 转场进入时不再叠加入场上浮，免得双动画打架
+    var zoomTransition = false
 
     /// 设置里清理存储后递增，强制重算结果文件是否存在
     @State private var refreshTick = 0
@@ -310,12 +342,17 @@ struct RecordDetailView: View {
     @State private var showingDeleteConfirm = false
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @Environment(\.scenePhase) private var scenePhase
 
-    init(record: DecryptRecord, session: HistorySession, dismissAfterDelete: Bool = true) {
+    init(
+        record: DecryptRecord, session: HistorySession,
+        dismissAfterDelete: Bool = true, zoomTransition: Bool = false
+    ) {
         self.record = record
         _session = ObservedObject(wrappedValue: session)
         self.dismissAfterDelete = dismissAfterDelete
+        self.zoomTransition = zoomTransition
     }
 
     /// 结果文件存在且大小与记录相符才算这条记录的结果：
@@ -352,27 +389,37 @@ struct RecordDetailView: View {
                 .padding(.vertical, SDTheme.Space.hair)
             }
 
-            Section("转换信息") {
+            Section {
                 LabeledContent("转换时间") {
                     Text(record.date.formatted(date: .complete, time: .standard))
                         .multilineTextAlignment(.trailing)
+                        .foregroundStyle(SDTheme.muted)
                 }
-                LabeledContent(
-                    "距今",
-                    value: record.date.formatted(.relative(presentation: .named))
-                )
+                LabeledContent("距今") {
+                    Text(record.date.formatted(.relative(presentation: .named)))
+                        .foregroundStyle(SDTheme.muted)
+                }
                 LabeledContent("源文件") {
                     Text(record.fileName)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .foregroundStyle(SDTheme.muted)
                 }
-                LabeledContent("源文件大小", value: record.sizeText)
+                LabeledContent("源文件大小") {
+                    Text(record.sizeText)
+                        .foregroundStyle(SDTheme.muted)
+                }
                 if let outputSizeText = record.outputSizeText {
-                    LabeledContent("结果大小", value: outputSizeText)
+                    LabeledContent("结果大小") {
+                        Text(outputSizeText)
+                            .foregroundStyle(SDTheme.muted)
+                    }
                 }
+            } header: {
+                SDSectionHeader(title: "转换信息")
             }
 
-            Section("结果文件") {
+            Section {
                 if verifiedOutputURL != nil {
                     Button {
                         // 与删除同口径直查闸门，不能只靠镜像 disabled
@@ -413,6 +460,8 @@ struct RecordDetailView: View {
                     Label("没有生成结果文件", systemImage: "xmark.circle")
                         .foregroundStyle(SDTheme.muted)
                 }
+            } header: {
+                SDSectionHeader(title: "结果文件")
             }
 
             Section {
@@ -421,13 +470,16 @@ struct RecordDetailView: View {
                     showingDeleteConfirm = true
                 } label: {
                     Label("删除这条记录", systemImage: "trash")
+                        .foregroundStyle(SDTheme.danger)
                 }
                 .disabled(session.deleteDisabled)
             }
         }
         .listStyle(.insetGrouped)
-        .opacity(reduceMotion || appeared ? 1 : 0)
-        .offset(y: reduceMotion || appeared ? 0 : 16)
+        .frame(maxWidth: compactHeight ? 640 : .infinity)
+        .frame(maxWidth: .infinity)
+        .opacity(reduceMotion || zoomTransition || appeared ? 1 : 0)
+        .offset(y: reduceMotion || zoomTransition || appeared ? 0 : 16)
         .animation(
             reduceMotion ? .easeInOut(duration: 0.2) : SDMotion.entrance,
             value: appeared

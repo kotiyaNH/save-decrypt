@@ -1,6 +1,13 @@
 package ci.kz.kotiya.savedecrypt
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +31,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -82,17 +90,47 @@ internal fun RecordsPane(
     }
 
     val detail = history.firstOrNull { it.id == detailId }
-    if (detail != null) {
-        RecordDetail(
-            pal = pal,
-            record = detail,
-            onBack = { detailId = null },
-            onSave = onSave,
-            onShare = onShare,
-            onDelete = { pendingDelete = listOf(detail) },
-            deleteEnabled = deleteEnabled,
-        )
-    } else {
+    // 详情过渡：不用 SharedTransitionLayout 共享元素——该 API 在当前
+    // Compose BOM 仍属实验性（OptIn 注解存废随版本变）、且列表是
+    // LazyColumn，共享元素在条目回收/重组时易闪断，本批又不构建验证，
+    // 风险大于收益。改用 AnimatedContent 弹簧缩放+淡入模拟 zoom：
+    // 进详情 0.92→1 弹簧放大，返回反向收缩；减少动态只淡入。
+    // 退出动画期间记录可能已被删，shown 兜底用 lastDetail 不闪空。
+    var lastDetail by remember { mutableStateOf<HistoryRecord?>(null) }
+    LaunchedEffect(detail) { if (detail != null) lastDetail = detail }
+    val reduced = rememberReducedMotion()
+    AnimatedContent(
+        targetState = detail?.id,
+        transitionSpec = {
+            if (reduced) {
+                fadeIn(tween(160)) togetherWith fadeOut(tween(140))
+            } else if (targetState != null) {
+                (scaleIn(sdSpringFloat(false), initialScale = 0.92f) +
+                    fadeIn(tween(200))) togetherWith
+                    (scaleOut(sdSpringFloat(false), targetScale = 0.98f) +
+                        fadeOut(tween(160)))
+            } else {
+                (scaleIn(sdSpringFloat(false), initialScale = 0.98f) +
+                    fadeIn(tween(200))) togetherWith
+                    (scaleOut(sdSpringFloat(false), targetScale = 0.92f) +
+                        fadeOut(tween(160)))
+            }
+        },
+        label = "recordDetailZoom",
+    ) { targetId ->
+        val shown = history.firstOrNull { it.id == targetId }
+            ?: lastDetail?.takeIf { it.id == targetId }
+        if (shown != null) {
+            RecordDetail(
+                pal = pal,
+                record = shown,
+                onBack = { detailId = null },
+                onSave = onSave,
+                onShare = onShare,
+                onDelete = { pendingDelete = listOf(shown) },
+                deleteEnabled = deleteEnabled,
+            )
+        } else {
         val trimmed = query.trim()
         val filtered = history.filter {
             trimmed.isEmpty() ||
@@ -246,6 +284,7 @@ internal fun RecordsPane(
                     }
                 }
             }
+        }
         }
     }
 

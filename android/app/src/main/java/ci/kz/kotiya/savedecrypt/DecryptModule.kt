@@ -461,12 +461,17 @@ internal fun ContentModule(
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SdGlyph(SdIcon.FOLDER, pal.accentText, Modifier.size(24.dp))
+                SdGlyph(
+                    SdIcon.FOLDER,
+                    if (disabled) pal.muted else pal.accentText,
+                    Modifier.size(24.dp),
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         "从文件管理器选择存档（可多选）",
-                        color = pal.text, fontSize = 15.sp,
+                        color = if (disabled) pal.muted else pal.text,
+                        fontSize = 15.sp,
                     )
                     Text(
                         if (encryptMode) "国际版世界存档 .mcworld / .zip"
@@ -579,7 +584,11 @@ internal fun ContentModule(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        SdGlyph(SdIcon.SHARE, pal.accentText, Modifier.size(22.dp))
+                        SdGlyph(
+                        SdIcon.SHARE,
+                        if (disabled) pal.muted else pal.accentText,
+                        Modifier.size(22.dp),
+                    )
                     }
                 }
             }
@@ -592,11 +601,16 @@ internal fun ContentModule(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SdGlyph(SdIcon.DELETE, pal.danger, Modifier.size(20.dp))
+                SdGlyph(
+                    SdIcon.DELETE,
+                    if (disabled) pal.muted else pal.danger,
+                    Modifier.size(20.dp),
+                )
                 Spacer(Modifier.width(4.dp))
                 Text(
                     if (queue.size > 1) "移除全部文件" else "移除文件",
-                    color = pal.danger, fontSize = 15.sp,
+                    color = if (disabled) pal.muted else pal.danger,
+                    fontSize = 15.sp,
                 )
             }
         }

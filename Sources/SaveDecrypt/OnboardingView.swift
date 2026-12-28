@@ -9,6 +9,7 @@ struct OnboardingView: View {
     let onFinish: () -> Void
     @State private var page = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
 
     private struct Page {
         let title: String
@@ -43,7 +44,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 0) {
                 TabView(selection: $page) {
                     ForEach(pages.indices, id: \.self) { index in
-                        VStack(alignment: .leading, spacing: SDTheme.Space.group) {
+                        VStack(alignment: .leading, spacing: compactHeight ? SDTheme.Space.tight : SDTheme.Space.group) {
                             Spacer()
                             LockArcMark()
                                 .stroke(
@@ -52,10 +53,10 @@ struct OnboardingView: View {
                                         lineWidth: 5, lineCap: .butt, lineJoin: .miter
                                     )
                                 )
-                                .frame(width: 72, height: 72)
+                                .frame(width: compactHeight ? 44 : 72, height: compactHeight ? 44 : 72)
                                 .accessibilityHidden(true)
                             Text(pages[index].title)
-                                .font(SDTheme.serifTitle(38))
+                                .font(SDTheme.serifTitle(compactHeight ? 28 : 38))
                                 .foregroundStyle(SDTheme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(pages[index].body)
@@ -64,18 +65,18 @@ struct OnboardingView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, SDTheme.Space.page)
+                        .padding(.horizontal, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
                         .tag(index)
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
 
-                VStack(spacing: SDTheme.Space.card) {
+                VStack(spacing: compactHeight ? SDTheme.Space.tight : SDTheme.Space.card) {
                     // 进度用线段不用圆点
                     HStack(spacing: SDTheme.Space.tight) {
                         ForEach(pages.indices, id: \.self) { index in
                             Rectangle()
-                                .fill(index == page ? accent.line : SDTheme.line)
+                                .fill(index == page ? accent.text : SDTheme.line)
                                 .frame(height: 3)
                                 .animation(
                                     SDMotion.animation(reduceMotion: reduceMotion),
@@ -103,7 +104,8 @@ struct OnboardingView: View {
                         Button("跳过") { onFinish() }
                             .font(.subheadline)
                             .foregroundStyle(SDTheme.muted)
-                            .frame(minHeight: 44)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                             .accessibilityIdentifier("onboardingSkip")
                     } else {
                         Text("设置里可重看引导")
@@ -118,9 +120,11 @@ struct OnboardingView: View {
                         value: page
                     )
                 }
-                .padding(.horizontal, SDTheme.Space.page)
-                .padding(.bottom, SDTheme.Space.page)
+                .padding(.horizontal, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
+                .padding(.bottom, compactHeight ? SDTheme.Space.group : SDTheme.Space.page)
             }
+            .frame(maxWidth: compactHeight ? 640 : .infinity)
+            .frame(maxWidth: .infinity)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("开屏引导，第 \(page + 1) 页，共 \(pages.count) 页")

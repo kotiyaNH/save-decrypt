@@ -250,7 +250,11 @@ internal fun SettingsPane(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("只清理临时文件", color = pal.accentText, fontSize = 15.sp)
+                Text(
+                    "只清理临时文件",
+                    color = if (busy) pal.muted else pal.accentText,
+                    fontSize = 15.sp,
+                )
             }
             Text(
                 "清理只删 App 里的结果文件、待处理副本和外部打开时留下的副本，" +
@@ -396,7 +400,7 @@ private fun AccentSwatch(
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                SdGlyph(SdIcon.CHECK, Color.White, Modifier.size(20.dp))
+                SdGlyph(SdIcon.CHECK, sdOnColor(color), Modifier.size(20.dp))
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -492,8 +496,10 @@ private fun HsvSlider(
                 .semantics { contentDescription = label },
             colors = SliderDefaults.colors(
                 thumbColor = pal.accent,
-                activeTrackColor = pal.line,
-                inactiveTrackColor = pal.border,
+                // 线条色作轨道在白卡上仅 2.6-3.1，改 accentText（≥4.7）；
+                // 未选轨道用 controlBorder（对卡≥3.1），不用装饰边框色
+                activeTrackColor = pal.accentText,
+                inactiveTrackColor = pal.controlBorder,
             ),
         )
     }

@@ -86,8 +86,9 @@ import kotlin.math.sin
 internal object SdOrange {
     val Line = Color(0xFFD97757)
     val LineSoft = Color(0xFFE8A87C)
-    val Deep = Color(0xFFB9552F)
-    val DeepText = Color(0xFFA84A28)
+    // Deep 白字对比 4.948（≥4.8）；DeepText 对纸/卡/选中/芯片合成底均≥4.7
+    val Deep = Color(0xFFB5532E)
+    val DeepText = Color(0xFF9C4525)
     val Cream = Color(0xFFFAF9F5)
     val WarmBlack = Color(0xFF1C1917)
     val Serif = FontFamily.Serif
@@ -158,14 +159,26 @@ private fun sdShiftLightness(c: Color, dl: Float): Color {
 }
 
 /**
- * 由线条色派生整套：deep 白字对比≥4.5；
- * textLight 对奶油纸/白卡/浅选中底、textDark 对暖黑/深卡/深选中底均≥4.7。
+ * 芯片合成底：SdChip 文字色 alpha 0.14 叠在承载底上。
+ * 承载底取白卡/奶油纸（浅）与深卡/暖黑（深），外加内容行
+ * raisedBg 半透明叠卡的合成底（芯片实际落点，取差者兜底）。
+ */
+private fun sdChipBg(text: Color, under: Color): Color =
+    sdBlend(under, text, 0.14f)
+
+/**
+ * 由线条色派生整套：deep 白字对比≥4.8（与 iOS 同口径，不贴 4.5 线）；
+ * textLight 对奶油纸/白卡/浅选中底/芯片合成底、textDark 对
+ * 暖黑/深卡/深选中底/芯片合成底均≥4.7（不四舍五入）。
  */
 internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
     val selLight = sdBlend(line, SdOrange.Cream, 0.82f)
     val selDark = sdBlend(line, SdOrange.WarmBlack, 0.78f)
+    // 内容行底：raisedBg alpha 0.45 叠卡（ContentRow 实际承载面）
+    val rowLight = sdBlend(Color.White, Color(0xFFF3E7D8), 0.45f)
+    val rowDark = sdBlend(Color(0xFF292524), Color(0xFF332C27), 0.45f)
     var deep = line
-    while (sdContrast(Color.White, deep) < 4.5) {
+    while (sdContrast(Color.White, deep) < 4.8) {
         deep = sdShiftLightness(deep, -0.01f)
     }
     var textLight = line
@@ -173,6 +186,9 @@ internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
             sdContrast(textLight, SdOrange.Cream),
             sdContrast(textLight, Color.White),
             sdContrast(textLight, selLight),
+            sdContrast(textLight, sdChipBg(textLight, Color.White)),
+            sdContrast(textLight, sdChipBg(textLight, SdOrange.Cream)),
+            sdContrast(textLight, sdChipBg(textLight, rowLight)),
         ) < 4.7
     ) {
         textLight = sdShiftLightness(textLight, -0.01f)
@@ -182,12 +198,23 @@ internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
             sdContrast(textDark, SdOrange.WarmBlack),
             sdContrast(textDark, Color(0xFF292524)),
             sdContrast(textDark, selDark),
+            sdContrast(textDark, sdChipBg(textDark, Color(0xFF292524))),
+            sdContrast(textDark, sdChipBg(textDark, SdOrange.WarmBlack)),
+            sdContrast(textDark, sdChipBg(textDark, rowDark)),
         ) < 4.7
     ) {
         textDark = sdShiftLightness(textDark, 0.01f)
     }
     return SdAccent(id, name, line, deep, textLight, textDark, selLight, selDark)
 }
+
+/** 色块上的勾选标记色：白/深字取对比高者（浅色线条色上白勾仅 2.6-3.1）。 */
+internal fun sdOnColor(bg: Color): Color =
+    if (sdContrast(Color.White, bg) >= sdContrast(Color(0xFF292524), bg)) {
+        Color.White
+    } else {
+        Color(0xFF292524)
+    }
 
 /** 预设：默认陶土橙 + 五套莫奈色（线条色双端同口径）。 */
 internal val sdAccentPresets: List<SdAccent> = listOf(
@@ -265,7 +292,8 @@ internal fun sdPalette(
     inputBg = Color(0xFFF6F1E8),
     warnBg = Color(0xFFFDF3D6),
     warnText = Color(0xFF7A4D00),
-    danger = Color(0xFFB03A2E),
+    // danger 压深至芯片合成底（奶油/行底）≥4.7，原 B03A2E 仅 4.63/4.49
+    danger = Color(0xFFA8372C),
     success = Color(0xFF1E6B4F),
     controlBorder = if (accent.id == "terracotta") Color(0xFFC97B54)
     else sdBlend(accent.line, Color.Black, 0.12f),
@@ -378,11 +406,15 @@ internal fun KeyToothLines(
     var phase by remember { mutableStateOf(1.7f) }
     LaunchedEffect(dynamic, reduced) {
         if (dynamic && !reduced) {
+            // 封 30fps：帧间隔不足 33ms 不推进相位（不重组重绘），
+            // 与 iOS TimelineView 1/30 同口径；减少动态时整段不跑。
             var last = withFrameMillis { it }
             while (true) {
                 val now = withFrameMillis { it }
-                phase += (now - last) / 24000f * (Math.PI * 2).toFloat()
-                last = now
+                if (now - last >= 33L) {
+                    phase += (now - last) / 24000f * (Math.PI * 2).toFloat()
+                    last = now
+                }
             }
         }
     }
@@ -803,7 +835,8 @@ internal fun SdPrimaryButton(
     ) {
         Text(
             label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            color = Color.White, maxLines = 1,
+            color = Color.White.copy(alpha = if (enabled) 1f else 0.72f),
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }

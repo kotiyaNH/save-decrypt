@@ -9,6 +9,7 @@ struct DecryptView: View {
     @ObservedObject private var session: DecryptSession
     @ObservedObject private var options: OptionsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @State private var appeared = false
 
     init(session: DecryptSession) {
@@ -19,7 +20,7 @@ struct DecryptView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: SDTheme.Space.card) {
+                VStack(spacing: compactHeight ? SDTheme.Space.tight : SDTheme.Space.card) {
                     DecryptHeader(session: session)
                         .entrance(appeared, delay: 0, reduceMotion: reduceMotion)
                     ModePicker(session: session)
@@ -54,11 +55,11 @@ struct DecryptView: View {
                     SDMotion.animation(reduceMotion: reduceMotion),
                     value: session.mode
                 )
-                .frame(maxWidth: 760)
+                .frame(maxWidth: compactHeight ? 640 : 760)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, SDTheme.Space.page)
-                .padding(.top, SDTheme.Space.tight)
-                .padding(.bottom, SDTheme.Space.page)
+                .padding(.horizontal, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
+                .padding(.top, compactHeight ? SDTheme.Space.hair : SDTheme.Space.tight)
+                .padding(.bottom, compactHeight ? SDTheme.Space.group : SDTheme.Space.page)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(SDTheme.paper.ignoresSafeArea())
@@ -125,6 +126,7 @@ struct DecryptQueueColumn: View {
                         } label: {
                             Label("导出结果", systemImage: "square.and.arrow.up")
                                 .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .disabled(session.exportDisabled)
                     }
@@ -286,10 +288,11 @@ private struct DecryptPresentation: ViewModifier {
 private struct DecryptHeader: View {
     @Environment(\.sdAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @ObservedObject var session: DecryptSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SDTheme.Space.tight) {
+        VStack(alignment: .leading, spacing: compactHeight ? SDTheme.Space.hair : SDTheme.Space.tight) {
             HStack(alignment: .top, spacing: SDTheme.Space.group) {
                 VStack(alignment: .leading, spacing: SDTheme.Space.hair) {
                     Text("网易 MINECRAFT")
@@ -297,7 +300,7 @@ private struct DecryptHeader: View {
                         .tracking(4)
                         .foregroundStyle(accent.text)
                     Text(session.mode.rawValue)
-                        .font(SDTheme.serifTitle(44))
+                        .font(SDTheme.serifTitle(compactHeight ? 30 : 44))
                         .contentTransition(.opacity)
                         .animation(
                             SDMotion.animation(reduceMotion: reduceMotion),
@@ -331,7 +334,7 @@ private struct DecryptHeader: View {
                     accent.line,
                     style: StrokeStyle(lineWidth: 4, lineCap: .butt, lineJoin: .miter)
                 )
-                .frame(height: 28)
+                .frame(height: compactHeight ? 16 : 28)
                 .accessibilityHidden(true)
         }
     }
@@ -348,6 +351,7 @@ private struct ModePicker: View {
             }
         }
         .pickerStyle(.segmented)
+        .controlSize(.large)
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion), value: session.mode
         )
@@ -361,13 +365,14 @@ private struct ModePicker: View {
 private struct StatusModule: View {
     @Environment(\.sdAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @ObservedObject var session: DecryptSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SDTheme.Space.group) {
+        VStack(alignment: .leading, spacing: compactHeight ? SDTheme.Space.tight : SDTheme.Space.group) {
             HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.group) {
                 Text("\(Int(session.progress * 100))%")
-                    .font(SDTheme.serifTitle(40))
+                    .font(SDTheme.serifTitle(compactHeight ? 28 : 40))
                     .monospacedDigit()
                     .foregroundStyle(SDTheme.ink)
                     .contentTransition(.numericText())
@@ -393,7 +398,7 @@ private struct StatusModule: View {
             if session.isRunning {
                 ProgressView(value: session.progress)
                     .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
-                    .tint(accent.line)
+                    .tint(accent.text)
                     .accessibilityLabel("处理进度")
             }
             Divider().overlay(SDTheme.line)
@@ -488,7 +493,7 @@ private struct ContentModule: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(
-                        accent.line.opacity(0.55),
+                        accent.text.opacity(0.7),
                         style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
                     )
             )
@@ -556,6 +561,7 @@ private struct ContentModule: View {
                 systemImage: "trash"
             )
             .font(.subheadline)
+            .foregroundStyle(SDTheme.danger)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -733,7 +739,7 @@ private struct IntegrityModule: View {
                                         .foregroundStyle(SDTheme.muted)
                                 }
                             }
-                            .frame(minHeight: 36)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -903,7 +909,7 @@ private struct QueueRows: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(
-                    selected ? accent.line : SDTheme.line,
+                    selected ? accent.text : SDTheme.line,
                     lineWidth: selected ? 1.5 : 1
                 )
         )
@@ -951,12 +957,18 @@ private struct OptionsModule: View {
                     Label("加密密钥", systemImage: "key")
                         .foregroundStyle(SDTheme.ink)
                     Spacer(minLength: 0)
-                    TextField("留空用默认密钥", text: $session.customKey)
+                    TextField(
+                        "加密密钥",
+                        text: $session.customKey,
+                        prompt: Text("留空用默认密钥")
+                            .foregroundStyle(SDTheme.muted)
+                    )
                         .focused($keyFieldFocused)
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .frame(maxWidth: 180)
+                        .disabled(session.optionsDisabled)
                         .accessibilityLabel("加密密钥，留空用默认密钥")
                 }
                 .frame(minHeight: 44)
@@ -980,6 +992,7 @@ private struct OptionsModule: View {
                         .foregroundStyle(SDTheme.ink)
                 }
                 .frame(minHeight: 44)
+                .disabled(session.optionsDisabled)
                 Divider().overlay(SDTheme.line)
             }
             Toggle(isOn: session.notifyBinding) {
@@ -987,6 +1000,7 @@ private struct OptionsModule: View {
                     .foregroundStyle(SDTheme.ink)
             }
             .frame(minHeight: 44)
+            .disabled(session.optionsDisabled)
         }
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion), value: session.mode
@@ -995,9 +1009,10 @@ private struct OptionsModule: View {
             SDMotion.animation(reduceMotion: reduceMotion),
             value: session.customKeyInvalid
         )
-        .tint(accent.line)
+        .tint(accent.text)
         .sdCard()
-        .disabled(session.optionsDisabled)
+        // 禁用只挂控件本身（见各 Toggle/TextField），
+        // 整卡 .disabled 会把说明文字一并变淡掉对比
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -1011,6 +1026,7 @@ private struct OptionsModule: View {
 
 private struct ActionBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @ObservedObject var session: DecryptSession
 
     var body: some View {
@@ -1032,10 +1048,10 @@ private struct ActionBar: View {
             SDMotion.animation(reduceMotion: reduceMotion),
             value: session.mainActionTitle
         )
-        .frame(maxWidth: 760)
+        .frame(maxWidth: compactHeight ? 640 : 760)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, SDTheme.Space.page)
-        .padding(.top, SDTheme.Space.group)
+        .padding(.horizontal, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
+        .padding(.top, compactHeight ? SDTheme.Space.tight : SDTheme.Space.group)
         .padding(.bottom, SDTheme.Space.tight)
         .background {
             LinearGradient(

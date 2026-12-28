@@ -51,6 +51,7 @@ struct RootView: View {
     @State private var showingOnboarding: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -81,6 +82,8 @@ struct RootView: View {
         }
         .environmentObject(store)
         .environment(\.sdAccent, accent)
+        // iPhone 横屏 compact 才收紧；iPad 恒 regular 不受影响
+        .environment(\.sdCompactHeight, verticalSizeClass == .compact)
         .tint(accent.text)
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion),
@@ -193,7 +196,7 @@ struct RootView: View {
                             }
                         } label: {
                             Label(item.rawValue, systemImage: item.icon)
-                                .foregroundStyle(section == item ? accent.line : SDTheme.ink)
+                                .foregroundStyle(section == item ? accent.text : SDTheme.ink)
                         }
                         .listRowBackground(
                             section == item ? accent.selectedFill : SDTheme.card
@@ -277,6 +280,7 @@ struct RootView: View {
                 Label("选择一条记录", systemImage: "clock.arrow.circlepath")
             } description: {
                 Text("在左侧列表点一条记录，这里显示转换详情与结果文件。")
+                    .foregroundStyle(SDTheme.muted)
             }
             .background(SDTheme.paper.ignoresSafeArea())
         }
