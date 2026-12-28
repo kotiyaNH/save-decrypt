@@ -404,11 +404,12 @@ final class SettingsSession: ObservableObject {
         guard !showingCleanupConfirm else { return false }
         refreshGeneration += 1
         let generation = refreshGeneration
+        let inboxDirectory = Self.inboxDirectory
         let snapshots = await Task.detached(priority: .utility) {
             // 待处理占用含外部打开时系统留在 Inbox 的副本
             (output: Self.directorySnapshot(DecryptEngine.outputDirectory),
              staging: Self.directorySnapshot(DecryptEngine.stagingDirectory),
-             inbox: Self.directorySnapshot(Self.inboxDirectory))
+             inbox: Self.directorySnapshot(inboxDirectory))
         }.value
         guard generation == refreshGeneration else { return false }
         frozenOutputCandidates = snapshots.output.items
@@ -659,11 +660,16 @@ struct SettingsCategoryColumn: View {
     }
 
     var body: some View {
-        List(selection: $session.selectedCategory) {
+        List {
             ForEach(SettingsSession.Category.allCases) { category in
-                Label(category.rawValue, systemImage: category.icon)
-                    .foregroundStyle(SDTheme.ink)
-                    .tag(category)
+                Button {
+                    session.selectedCategory = category
+                } label: {
+                    Label(category.rawValue, systemImage: category.icon)
+                        .foregroundStyle(
+                            session.selectedCategory == category ? SDTheme.orange : SDTheme.ink
+                        )
+                }
             }
         }
         .scrollContentBackground(.hidden)

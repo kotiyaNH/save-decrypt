@@ -1393,7 +1393,7 @@ final class DecryptSession: ObservableObject {
                             file: item.file,
                             exportAsMcWorld: runExportMcWorld
                         ) { step, progress in
-                            state = .running(
+                            self.state = .running(
                                 step: total > 1 ? "（\(index + 1)/\(total)）\(step)" : step,
                                 progress: base + span * progress
                             )
@@ -1403,7 +1403,7 @@ final class DecryptSession: ObservableObject {
                             file: item.file,
                             keyText: runKey
                         ) { step, progress in
-                            state = .running(
+                            self.state = .running(
                                 step: total > 1 ? "（\(index + 1)/\(total)）\(step)" : step,
                                 progress: base + span * progress
                             )

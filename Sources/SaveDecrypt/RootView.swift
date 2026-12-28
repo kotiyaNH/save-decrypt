@@ -151,13 +151,16 @@ struct RootView: View {
 
     private var splitShell: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            List(selection: $section) {
+            List {
                 Section {
                     ForEach(AppSection.allCases) { item in
-                        Label(item.rawValue, systemImage: item.icon)
-                            .foregroundStyle(SDTheme.ink)
-                            .tag(item)
-                            .accessibilityIdentifier(item.identifier)
+                        Button {
+                            section = item
+                        } label: {
+                            Label(item.rawValue, systemImage: item.icon)
+                                .foregroundStyle(section == item ? SDTheme.orange : SDTheme.ink)
+                        }
+                        .accessibilityIdentifier(item.identifier)
                     }
                 } header: {
                     VStack(alignment: .leading, spacing: SDTheme.Space.tight) {

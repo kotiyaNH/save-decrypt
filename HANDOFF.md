@@ -1,5 +1,9 @@
 # 存档解密交接（倒序）
 
+- 2026-12-28：重建首编双端失败已修（iOS run #6：闭包 self.state、
+  List(selection:) iOS 不可用改按钮行、inboxDirectory 主 actor 隔离；
+  安卓 run #8：animateColorAsState 导入包名应为
+  androidx.compose.animation）。失败记录删除后重建。
 - 2026-12-28：双端外观全部推掉重建（v2.0.1，kotiya 已批准预览）。
   引擎不动：iOS DecryptEngine.swift / ZipArchive.swift、安卓
   SaveDecryptEngine.java 三文件哈希锁定，重建前后须一致。旧外观全拆，
