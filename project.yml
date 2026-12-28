@@ -71,6 +71,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ci.kz.kotiya.savedecrypt.uitests
+        GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1,2"
         TEST_TARGET_NAME: SaveDecrypt
