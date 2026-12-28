@@ -139,7 +139,8 @@ internal fun RecordsPane(
         }
         Column(
             Modifier.fillMaxSize().imePadding()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = 24.dp)
+                .padding(top = 16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -191,6 +192,9 @@ internal fun RecordsPane(
                     LazyColumn(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            bottom = LocalSdBottomInset.current + 16.dp,
+                        ),
                     ) {
                         itemsIndexed(filtered, key = { _, it -> it.id }) { index, record ->
                             val checked = selectedIds.contains(record.id)
@@ -433,6 +437,7 @@ private fun RecordDetail(
             "删除这条记录", pal, enabled = deleteEnabled,
             modifier = Modifier.fillMaxWidth(),
         ) { onDelete() }
+        Spacer(Modifier.height(LocalSdBottomInset.current + 16.dp))
     }
 }
 

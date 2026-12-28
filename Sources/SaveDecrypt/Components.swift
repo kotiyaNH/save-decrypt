@@ -61,9 +61,11 @@ struct WanderingKeyLines: View {
     @Environment(\.sdAccent) private var accent
     var variant: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
+        // 后台/非活跃暂停：看不见不跑（30fps 封顶不变）
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
             Canvas { context, size in
                 let time = reduceMotion
                     ? 0

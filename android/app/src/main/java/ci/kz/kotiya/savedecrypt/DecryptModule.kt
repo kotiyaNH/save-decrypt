@@ -106,13 +106,17 @@ internal fun DecryptPane(
     val busy = processing || picking || cleaning || shareBusy
     val canStart = !busy && !scanning && runnableCount > 0 && !keyInvalid
 
-    Column(
-        Modifier.fillMaxSize().imePadding()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
-    ) {
+    // 列表全幅滚到悬浮底栏胶囊底下（玻璃采样模糊真实内容），
+    // 主按钮悬浮在胶囊上方，列表末尾按占高留白能滚出。
+    Box(Modifier.fillMaxSize().imePadding()) {
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(top = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                bottom = LocalSdBottomInset.current + 112.dp,
+            ),
         ) {
             item {
                 Box(Modifier.sdRise(0)) {
@@ -167,10 +171,14 @@ internal fun DecryptPane(
                     )
                 }
             }
-            item { Spacer(Modifier.height(4.dp)) }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Column(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = LocalSdBottomInset.current + 16.dp)
+        ) {
         val allDone = queue.isNotEmpty() && finished.isNotEmpty() &&
             queue.none {
                 it.state == ItemState.WAITING || it.state == ItemState.RUNNING
@@ -204,6 +212,7 @@ internal fun DecryptPane(
                     Text("不上传服务器", color = pal.muted, fontSize = 13.sp)
                 }
             }
+        }
         }
     }
 }

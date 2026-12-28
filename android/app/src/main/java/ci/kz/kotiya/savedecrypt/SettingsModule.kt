@@ -97,7 +97,8 @@ internal fun SettingsPane(
 
     Column(
         Modifier.fillMaxSize().imePadding()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .padding(horizontal = 24.dp)
+            .padding(top = 16.dp)
             .verticalScroll(rememberScrollState())
     ) {
         Text(
@@ -314,7 +315,7 @@ internal fun SettingsPane(
                 color = pal.muted, fontSize = 14.sp, lineHeight = 22.sp,
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(LocalSdBottomInset.current + 16.dp))
     }
 
 

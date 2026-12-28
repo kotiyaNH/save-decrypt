@@ -146,7 +146,7 @@ internal fun PhoneBottomNav(
     }
 }
 
-/** 平板左侧导航栏：实色面 + 选中橙底，底部版本号。 */
+/** 平板左侧导航栏：玻璃面（overlay 层采样内容模糊）+ 选中底，底部版本号。 */
 @Composable
 internal fun TabletRail(
     pal: SdPalette,
@@ -154,11 +154,14 @@ internal fun TabletRail(
     appVersionText: String,
     onTabChange: (Int) -> Unit,
 ) {
+    GlassSurface(
+        modifier = Modifier.width(216.dp).fillMaxHeight()
+            .shadow(12.dp, MochiRoundedRectangle(24.dp)),
+        shape = MochiRoundedRectangle(24.dp),
+        emphasis = GlassEmphasis.Regular,
+    ) {
     Column(
-        Modifier.width(216.dp).fillMaxHeight()
-            .clip(MochiRoundedRectangle(24.dp))
-            .background(pal.panelBg)
-            .padding(16.dp)
+        Modifier.fillMaxHeight().padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIconImage(36.dp, Modifier.size(36.dp))
@@ -211,6 +214,7 @@ internal fun TabletRail(
         }
         Spacer(Modifier.weight(1f))
         Text("v$appVersionText 安卓", color = pal.muted, fontSize = 13.sp)
+    }
     }
 }
 

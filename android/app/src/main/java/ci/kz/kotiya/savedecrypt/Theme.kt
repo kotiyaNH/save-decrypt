@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,10 @@ import kotlin.math.sin
 
 // 橙线钥匙齿线主题层：Mochi 管正文实色卡/列表/G2 圆角，
 // Glasmio 管玻璃按钮/底栏/分段/开关。内容页实底，玻璃只给承载层。
+
+/** 手机悬浮底栏占高：页面滚动内容全幅滚到胶囊底下（玻璃才有内容可模糊），
+ *  滚动末尾用此值留白保证最后一项能滚出胶囊上方。平板为 0。 */
+internal val LocalSdBottomInset = compositionLocalOf { 0.dp }
 
 internal object SdOrange {
     val Line = Color(0xFFD97757)
@@ -410,11 +415,11 @@ internal fun KeyToothLines(
             // 与 iOS TimelineView 1/30 同口径；减少动态时整段不跑。
             var last = withFrameMillis { it }
             while (true) {
+                // 先睡满一帧再等 vsync：唤醒 30 次/秒而非每帧 120 次
+                delay(33L)
                 val now = withFrameMillis { it }
-                if (now - last >= 33L) {
-                    phase += (now - last) / 24000f * (Math.PI * 2).toFloat()
-                    last = now
-                }
+                phase += (now - last) / 24000f * (Math.PI * 2).toFloat()
+                last = now
             }
         }
     }

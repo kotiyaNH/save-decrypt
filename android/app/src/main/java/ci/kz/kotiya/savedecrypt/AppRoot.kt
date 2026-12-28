@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
                     accent = accent.deep,
                     content = pal.text,
                     secondaryContent = pal.muted,
-                    container = pal.panelBg.copy(alpha = 0.92f),
+                    container = pal.panelBg.copy(alpha = 0.72f),
                     prominentContainer = accent.deep.copy(alpha = 1.0f),
                     subtleStroke = pal.border,
                     groupedBackground = pal.appBg,
@@ -157,27 +158,23 @@ class MainActivity : ComponentActivity() {
                 MochiTheme(
                     controller = mochiController, systemBarAppearance = false,
                 ) {
-                    GlasmioBackdropHost(
-                        modifier = Modifier.fillMaxSize(),
-                        sampledContent = {
-                            Box(Modifier.fillMaxSize().background(pal.appBg))
+                    // 玻璃采样 host 在 AppRoot 外壳层：页面内容进
+                    // sampledContent、底栏进 overlayContent。以前这里
+                    // sampled 只有纯色底、整页在 overlay，玻璃采到的
+                    // 永远是纯色，模糊等于没生效（kotiya 实报）。
+                    AppRoot(
+                        dark, pal, accent, customArgb, incomingUris,
+                        onAccentChange = { id, argb ->
+                            accentId = id
+                            customArgb = argb
+                            appearancePrefs.edit()
+                                .putString("appearance.accentId", id)
+                                .putInt("appearance.customArgb", argb)
+                                .apply()
                         },
-                        overlayContent = {
-                            AppRoot(
-                                dark, pal, accent, customArgb, incomingUris,
-                                onAccentChange = { id, argb ->
-                                    accentId = id
-                                    customArgb = argb
-                                    appearancePrefs.edit()
-                                        .putString("appearance.accentId", id)
-                                        .putInt("appearance.customArgb", argb)
-                                        .apply()
-                                },
-                            ) {
-                                incomingUris.clear()
-                            }
-                        },
-                    )
+                    ) {
+                        incomingUris.clear()
+                    }
                 }
             }
         }
@@ -777,10 +774,17 @@ private fun AppRoot(
                                 item.stagedFile, resultsDir(context), mode,
                                 keySnapshot, mcWorldSnapshot,
                                 { stage, fraction ->
-                                    scope.launch(Dispatchers.Main) {
-                                        progressStage = stage
-                                        progressFraction =
-                                            (index + fraction.toFloat()) / pending.size
+                                    // 进度回调节流：变化 <0.5% 且阶段未变
+                                    // 不切主线程不重组（大存档回调很密）
+                                    val next =
+                                        (index + fraction.toFloat()) / pending.size
+                                    if (stage != progressStage ||
+                                        kotlin.math.abs(next - progressFraction) >= 0.005f
+                                    ) {
+                                        scope.launch(Dispatchers.Main) {
+                                            progressStage = stage
+                                            progressFraction = next
+                                        }
                                     }
                                 },
                                 { cancelRequested },
@@ -1108,69 +1112,87 @@ private fun AppRoot(
             val wide = maxWidth >= 1080.dp && maxHeight >= 600.dp
             val density = LocalDensity.current
             val imeVisible = WindowInsets.ime.getBottom(density) > 0
-            if (tablet) {
-                Row(
-                    Modifier.fillMaxSize().padding(16.dp),
-                ) {
-                    TabletRail(pal, tab, appVersionText) { tab = it }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            MainPane(showQueue = !(wide && tab == 0))
+            // 底栏占高（状态行+胶囊+边距，大字体同步加大）：内容全幅
+            // 滚到胶囊底下供玻璃采样模糊，滚动末尾按此留白。
+            val bottomInset = if (tablet || imeVisible) 0.dp else
+                (124 + ((density.fontScale - 1f).coerceAtLeast(0f) * 80)).dp
+            val shellMaxWidth = maxWidth
+            val shellLandscape = maxWidth > maxHeight
+            CompositionLocalProvider(LocalSdBottomInset provides bottomInset) {
+                GlasmioBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    sampledContent = {
+                        // 采样层：真实页面内容（滚动时胶囊后内容被捕获模糊）
+                        Box(Modifier.fillMaxSize().background(pal.appBg)) {
+                            if (tablet) {
+                                Row(
+                                    Modifier.fillMaxSize().padding(16.dp),
+                                ) {
+                                    // 左栏在 overlay 玻璃层，这里只留占位
+                                    Spacer(Modifier.width(232.dp))
+                                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                                            MainPane(showQueue = !(wide && tab == 0))
+                                        }
+                                        StatusLine(
+                                            pal, queue, selected, encryptMode, processing,
+                                            picking, cleaning, progressFraction, progressStage,
+                                            autoIntegrityCheck,
+                                        )
+                                    }
+                                    if (tab == 0 && wide) {
+                                        Box(Modifier.width(360.dp).fillMaxHeight()) {
+                                            RightPanel(
+                                                pal, queue, selected, encryptMode, processing,
+                                                removeEnabled = !scanning && !cleaning,
+                                                pickEnabled = !busy && !shareBusy, cb,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // 手机：内容单栏全幅（页边距由各页 24dp 统一，
+                                // 底部不预留，滚到悬浮胶囊底下）；横屏限宽居中。
+                                Box(
+                                    Modifier.align(Alignment.TopCenter)
+                                        .widthIn(
+                                            max = if (shellLandscape) 640.dp
+                                            else shellMaxWidth
+                                        )
+                                        .fillMaxSize()
+                                ) {
+                                    MainPane(showQueue = true)
+                                }
+                            }
                         }
-                        StatusLine(
-                            pal, queue, selected, encryptMode, processing,
-                            picking, cleaning, progressFraction, progressStage,
-                            autoIntegrityCheck,
-                        )
-                    }
-                    if (tab == 0 && wide) {
-                        Box(Modifier.width(360.dp).fillMaxHeight()) {
-                            RightPanel(
-                                pal, queue, selected, encryptMode, processing,
-                                removeEnabled = !scanning && !cleaning,
-                                pickEnabled = !busy && !shareBusy, cb,
-                            )
+                    },
+                    overlayContent = {
+                        // 玻璃层：只放底栏胶囊/平板栏，采样下方真实内容
+                        if (tablet) {
+                            Box(
+                                Modifier.fillMaxHeight().padding(16.dp)
+                            ) {
+                                TabletRail(pal, tab, appVersionText) { tab = it }
+                            }
+                        } else if (!imeVisible) {
+                            Column(
+                                Modifier.align(Alignment.BottomCenter)
+                                    .widthIn(max = 560.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = 12.dp)
+                            ) {
+                                StatusLine(
+                                    pal, queue, selected, encryptMode, processing,
+                                    picking, cleaning, progressFraction,
+                                    progressStage, autoIntegrityCheck,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                PhoneBottomNav(pal, tab) { tab = it }
+                            }
                         }
-                    }
-                }
-            } else {
-                // 手机：内容单栏（页边距由各页 24dp 统一），底栏悬浮在
-                // 安全区上方，内容底部预留高度不被底栏挡住；横屏限宽居中。
-                val landscape = maxWidth > maxHeight
-                val phoneMaxWidth = maxWidth
-                Box(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.align(Alignment.TopCenter)
-                            .widthIn(max = if (landscape) 640.dp else phoneMaxWidth)
-                            .fillMaxSize()
-                            // 大字体时状态行换行变高，预留同步加大不挡内容
-                            .padding(
-                                bottom = if (imeVisible) 0.dp else
-                                    (116 + ((density.fontScale - 1f)
-                                        .coerceAtLeast(0f) * 80)).dp
-                            )
-                    ) {
-                        MainPane(showQueue = true)
-                    }
-                    if (!imeVisible) {
-                        Column(
-                            Modifier.align(Alignment.BottomCenter)
-                                .widthIn(max = 560.dp)
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(bottom = 12.dp)
-                        ) {
-                            StatusLine(
-                                pal, queue, selected, encryptMode, processing,
-                                picking, cleaning, progressFraction,
-                                progressStage, autoIntegrityCheck,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            PhoneBottomNav(pal, tab) { tab = it }
-                        }
-                    }
-                }
+                    },
+                )
             }
         }
     }
