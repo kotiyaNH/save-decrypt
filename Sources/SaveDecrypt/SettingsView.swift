@@ -646,9 +646,10 @@ struct SettingsView: View {
             Form {
                 SettingsHeader(session: session)
                 SettingsSections(
-                    session: session, options: options, category: nil,
+                    session: session, options: options,
                     appearancePreset: $appearancePreset,
-                    appearanceCustomHex: $appearanceCustomHex
+                    appearanceCustomHex: $appearanceCustomHex,
+                    category: nil
                 )
             }
             .scrollContentBackground(.hidden)
@@ -733,9 +734,9 @@ struct SettingsDetailColumn: View {
             SettingsHeader(session: session)
             SettingsSections(
                 session: session, options: options,
-                category: session.selectedCategory,
                 appearancePreset: $appearancePreset,
-                appearanceCustomHex: $appearanceCustomHex
+                appearanceCustomHex: $appearanceCustomHex,
+                category: session.selectedCategory
             )
         }
         .scrollContentBackground(.hidden)
