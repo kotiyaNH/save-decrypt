@@ -199,6 +199,7 @@ struct ContentView: View {
                 Text("存档解密")
                     .font(.headline)
                     .lineLimit(1)
+                    .accessibilityIdentifier("homeRoot")
                 Text(panelCollapsed
                      ? "已收起 · 点 − 展开"
                      : pageTitles[selectedTab])
@@ -235,19 +236,22 @@ struct ContentView: View {
 
             windowButton(
                 symbol: "minus", color: Color.sdAmber,
-                label: panelCollapsed ? "展开面板" : "收起面板"
+                label: panelCollapsed ? "展开面板" : "收起面板",
+                identifier: "windowCollapse"
             ) {
                 animateLayout { panelCollapsed.toggle() }
             }
             windowButton(
                 symbol: "square", color: Color.sdEmerald,
-                label: "复位布局"
+                label: "复位布局",
+                identifier: "windowReset"
             ) {
                 resetLayout()
             }
             windowButton(
                 symbol: "xmark", color: Color.orange,
-                label: selectedTab == 0 ? "关闭面板" : "关闭并回到解密页"
+                label: selectedTab == 0 ? "关闭面板" : "关闭并回到解密页",
+                identifier: "windowClose"
             ) {
                 animateLayout {
                     if selectedTab != 0 {
@@ -270,7 +274,7 @@ struct ContentView: View {
 
     /// 圆形窗口按钮：彩色描边+浅底，36pt 点按区
     private func windowButton(
-        symbol: String, color: Color, label: String,
+        symbol: String, color: Color, label: String, identifier: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -285,6 +289,7 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
     }
 
     // MARK: 胶囊菜单栏
@@ -322,6 +327,8 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(pageTitles[index])
+                    .accessibilityIdentifier(
+                        ["tabDecrypt", "tabHistory", "tabSettings"][index])
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
@@ -359,6 +366,7 @@ struct ContentView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("状态：\(shellStatus)")
+        .accessibilityIdentifier("statusBar")
     }
 
     // MARK: 右下角缩放手柄
@@ -430,6 +438,7 @@ struct ContentView: View {
                     .background(Color.sdEmerald, in: Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("restorePanel")
             .shadow(color: Color.sdEmerald.opacity(0.45), radius: 12, y: 4)
         }
         .padding(28)
