@@ -92,6 +92,11 @@ android {
         targetSdk = 37
         versionCode = 8
         versionName = "2.0.1"
+        // 单 APK 只带 arm64：Glasmio native 库四 ABI 全带会多占约 1MB，
+        // 目标设备（安卓 12+ 真机）均为 arm64，与地图画导入同口径。
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
         if (hasFixedSigning) signingConfig = signingConfigs.getByName("fixed")
     }
 
