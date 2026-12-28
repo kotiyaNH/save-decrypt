@@ -76,6 +76,8 @@ import io.github.neoruaa.glasmio.core.GlassColors
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.glasmioColorScheme
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
+import io.github.neoruaa.glasmio.glass.render.backdrops.emptyBackdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1099,11 +1101,15 @@ private fun AppRoot(
                 sdSpringFloat(false), initialScale = 0.96f,
             ),
         ) {
+            // 引导页在 BackdropHost 之外，玻璃按钮读不到 backdrop 会抛
+            // IllegalStateException 打开即崩；给空 backdrop 兜底。
+            GlasmioBackdropProvider(emptyBackdrop()) {
             OnboardingOverlay(dark, pal) {
                 prefs.edit().putBoolean("onboarding.seen", true).apply()
                 showOnboarding = false
                 onboardingManual = false
                 drainPendingExternal()
+            }
             }
         }
     } else {
@@ -1126,7 +1132,12 @@ private fun AppRoot(
                 GlasmioBackdropHost(
                     modifier = Modifier.fillMaxSize(),
                     sampledContent = {
-                        // 采样层：真实页面内容（滚动时胶囊后内容被捕获模糊）
+                        // 采样层：真实页面内容（滚动时胶囊后内容被捕获模糊）。
+                        // 页内玻璃控件（按钮/分段/开关）若采 host 的 backdrop
+                        // 会把正在录制的 layer 画回自己自引用递归 native 崩
+                        // （2.0.5 打开闪退实锤）；覆盖空 backdrop，overlay
+                        // 底栏仍采真实内容保真模糊。
+                        GlasmioBackdropProvider(emptyBackdrop()) {
                         Box(Modifier.fillMaxSize().background(pal.appBg)) {
                             if (tablet) {
                                 Row(
@@ -1168,6 +1179,7 @@ private fun AppRoot(
                                     MainPane(showQueue = true)
                                 }
                             }
+                        }
                         }
                     },
                     overlayContent = {
