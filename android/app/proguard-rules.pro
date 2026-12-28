@@ -1,3 +1,10 @@
-# 存档解密：无反射/动态类加载，R8 默认规则 + 库自带 consumer rules 足够。
-# 入口 Activity 与 FileProvider 由 manifest 自动保留；
-# 引擎为纯 Java 静态调用，混淆不影响行为。
+# 存档解密 release R8 规则。
+# 引擎为纯 Java 计算、无反射入口；整体保留防误裁，体积影响可忽略。
+-keep class ci.kz.kotiya.savedecrypt.engine.** { *; }
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+# glasmio-icons 已在 gradle 排除（SF 字形约 71MB+版权）；GlassSurface
+# 字节码引用 SfSymbolKt，由同签名空桩 SfSymbolStub.kt 补齐。
+-dontwarn io.github.neoruaa.glasmio.icons.**
+-keep class io.github.neoruaa.glasmio.icons.SfSymbolStubKt { *; }
+-keep class io.github.neoruaa.glasmio.icons.** { *; }
