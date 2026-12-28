@@ -1,5 +1,7 @@
 # 存档解密交接（倒序）
 
+- 2026-12-28：kotiya 定 Groundbox 只剩 $1.95 不付费省着用，公开仓 iOS 切 GitHub macOS 免费通道，Groundbox 只留私有仓/急构建；构建攒批、本地先验一次成功。本仓 build-ipa 已改 runs-on: macos-26。安卓 vc8 打开闪退根因：SfSymbolStub.kt 类名 SfSymbolStubKt 与引用 SfSymbolKt 对不上，已加 @file:JvmName 对齐升 vc9；验包须核对 dex 定义类名=引用类名。
+
 - 2026-12-28：重建首编双端失败已修（iOS run #6：闭包 self.state、
   List(selection:) iOS 不可用改按钮行、inboxDirectory 主 actor 隔离；
   安卓 run #8：animateColorAsState 导入包名应为
