@@ -1,12 +1,7 @@
-name: Build Save Decrypt Android APK
+name: Build Save Decrypt Android APK (正式签名，手动触发)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "android/**"
-      - ".github/workflows/build-android.yml"
 
 jobs:
   build:
@@ -19,7 +14,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - name: Engine test
         run: |
           mkdir -p /tmp/engine-test-classes
@@ -31,7 +26,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           curl -fsSL -o gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v9.6.0/gradle/wrapper/gradle-wrapper.jar
-      - name: Build debug APK
+      - name: Build APK (fixed signing via Secrets)
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
