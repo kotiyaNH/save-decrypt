@@ -1,4 +1,4 @@
-name: Build Save Decrypt IPA
+name: Build Save Decrypt IPA (Groundbox)
 
 on:
   workflow_dispatch:
