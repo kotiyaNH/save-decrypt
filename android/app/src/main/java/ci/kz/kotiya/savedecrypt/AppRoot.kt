@@ -121,8 +121,12 @@ class MainActivity : ComponentActivity() {
             }
             val pal = sdPalette(dark, accent)
             SideEffect {
-                val bar = if (dark) AndroidColor.rgb(28, 25, 23)
-                else AndroidColor.rgb(250, 249, 245)
+                // 状态/导航栏底随主题画布，不写死暖黑/奶油
+                val bar = AndroidColor.rgb(
+                    (pal.appBg.red * 255).toInt(),
+                    (pal.appBg.green * 255).toInt(),
+                    (pal.appBg.blue * 255).toInt(),
+                )
                 window.statusBarColor = bar
                 window.navigationBarColor = bar
                 WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -140,7 +144,7 @@ class MainActivity : ComponentActivity() {
                     accent = accent.deep,
                     content = pal.text,
                     secondaryContent = pal.muted,
-                    container = pal.panelBg.copy(alpha = 0.72f),
+                    container = pal.glassBg.copy(alpha = 0.72f),
                     prominentContainer = accent.deep.copy(alpha = 1.0f),
                     subtleStroke = pal.border,
                     groupedBackground = pal.appBg,

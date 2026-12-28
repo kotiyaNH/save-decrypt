@@ -59,7 +59,7 @@ internal fun OnboardingOverlay(
     BackHandler { onDone() }
     Box(
         Modifier.fillMaxSize()
-            .background(if (dark) SdOrange.WarmBlack else SdOrange.Cream)
+            .background(pal.appBg)
             .windowInsetsPadding(WindowInsets.safeContent)
     ) {
         KeyToothLines(dark, pal, dynamic = true)

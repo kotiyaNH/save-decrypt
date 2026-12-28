@@ -142,6 +142,7 @@ struct WanderingKeyLines: View {
 
 /// 正文实色卡：玻璃只给承载层，正文不用玻璃叠玻璃。
 struct CardModifier: ViewModifier {
+    @Environment(\.sdAccent) private var accent
     @Environment(\.sdCompactHeight) private var compactHeight
 
     func body(content: Content) -> some View {
@@ -149,12 +150,12 @@ struct CardModifier: ViewModifier {
             .padding(compactHeight ? SDTheme.Space.group : SDTheme.Space.card)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                SDTheme.card,
+                accent.card,
                 in: RoundedRectangle(cornerRadius: 20, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(SDTheme.line, lineWidth: 1)
+                    .stroke(accent.border, lineWidth: 1)
             )
     }
 }
@@ -211,12 +212,13 @@ struct StatusChip: View {
 /// Form/List 节标题：系统默认次级标签色在奶油纸上只有约 3.37:1，
 /// 改用 muted（纸上 5.98:1）保小字对比，字形仍是系统节标题口径。
 struct SDSectionHeader: View {
+    @Environment(\.sdAccent) private var accent
     let title: String
 
     var body: some View {
         Text(title)
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(SDTheme.muted)
+            .foregroundStyle(accent.muted)
             .textCase(nil)
     }
 }
@@ -232,7 +234,7 @@ struct ModuleTitle: View {
         HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.tight) {
             Text(title)
                 .font(SDTheme.serifHeadline(compactHeight ? 17 : 19))
-                .foregroundStyle(SDTheme.ink)
+                .foregroundStyle(accent.ink)
             if let trailing {
                 Text(trailing)
                     .font(.caption)
@@ -264,12 +266,12 @@ struct InfoRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SDTheme.ink)
+                    .foregroundStyle(accent.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
                     .lineLimit(2)
                     .truncationMode(.tail)
             }

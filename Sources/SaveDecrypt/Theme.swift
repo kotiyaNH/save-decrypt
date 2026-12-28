@@ -1,14 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// 橙线主题：陶土橙 + 浅色奶油纸 / 深色暖黑，衬线大标题。
-/// 语义色深浅双套，数值经对比度计算（文字四类底 ≥4.7:1，
-/// 含芯片 14% 合成底）：浅：墨 #2B2118/纸 #FAF9F5 = 14.95，
-/// 次级 #6E5D4C/纸 = 5.98，橙字 #9E4928/纸 = 5.80、
-/// 芯片合成底最差 4.74，主按钮底 #B4552D/白字 = 4.91。
-/// 深：墨 #F3EAE0/暖黑 #1C1712 = 14.95，次级 #B8A48E/暖黑 = 7.40，
-/// 橙字 #E89B78/暖黑 = 7.95。装饰橙线 #D97757 只作线条与大图形，
-/// 不承载小字（浅底上仅 2.96:1）。
+/// 主题单源派生：一个线条色（预设或自定义）派生整套表面，
+/// 画布/卡片/凸起面/输入面/边框/主次文字/选中底/玻璃 tint
+/// 全部随主题色相轻染，不再恒奶油纸/暖黑（kotiya 2026-12-28
+/// 真机报：选睡莲蓝紫背景还是暖黑）。派生口径与安卓逐值同公式：
+/// 取线条色 HSL 色相，表面饱和 = 线条饱和 × 系数并封顶、明度
+/// 固定档位；黑白灰线条饱和为 0，整套天然中性灰阶零暖残留。
+/// 文字类（主/次/强调/状态）再向黑/白混到对全部承载底
+/// （画布/卡/凸起/输入/选中 + 芯片 14% 合成底）≥4.75:1
+/// 不四舍五入，主按钮白字 ≥4.85。状态色保留原色相只微调明度。
 enum SDTheme {
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
@@ -21,25 +22,6 @@ enum SDTheme {
             )
         })
     }
-
-    /// 页底：奶油纸 / 暖黑
-    static let paper = dynamic(light: 0xFAF9F5, dark: 0x1C1712)
-    /// 正文实色卡
-    static let card = dynamic(light: 0xFFFFFF, dark: 0x2A221B)
-    /// 主文字
-    static let ink = dynamic(light: 0x2B2118, dark: 0xF3EAE0)
-    /// 次级文字
-    static let muted = dynamic(light: 0x6E5D4C, dark: 0xB8A48E)
-    /// 分隔线与卡边
-    static let line = dynamic(light: 0xE8DFD2, dark: 0x3E332A)
-    /// 强调色不再写死：见 AccentPalette / AppearancePreset，
-    /// 经 Environment(\.sdAccent) 全应用跟随用户选择。
-    /// 完好 / 成功
-    static let success = dynamic(light: 0x2E6B34, dark: 0x8FCB9B)
-    /// 警告 / 旧版加密
-    static let warning = dynamic(light: 0x895700, dark: 0xE3B341)
-    /// 损坏 / 失败
-    static let danger = dynamic(light: 0xB3261E, dark: 0xF2B8B5)
 
     /// 间距：4 的倍数层层递减（页边 24、卡间 16、标题说明 8、文字图标 4）
     enum Space {
@@ -117,11 +99,12 @@ final class OptionsStore: ObservableObject {
     }
 }
 
-// MARK: - 外观颜色（默认陶土橙 + 莫奈预设 + 自定义）
+// MARK: - 外观颜色（陶土橙 + 莫奈预设 + 黑白灰 + 自定义）
 
-/// 一套强调色：线条色（钥匙齿/选中描边/大图形）、文字色
-/// （小字，深浅双值保对比 ≥4.5）、主按钮底（白字 ≥4.5）、
-/// 选中行底（线条色向纸/暖黑混的浅 tint）。
+/// 一套完整主题：线条色 + 派生的整套表面与文字色（深浅双值）。
+/// 表面随色相轻染、克制不花；陶土橙与旧奶油纸/暖黑观感近似
+/// （浅画布 #F6F0EE、深画布 #1C110E）。经 Environment(\.sdAccent)
+/// 全应用跟随，卡片/侧栏/底栏/滑杆/开关无一处写死暖色。
 struct AccentPalette {
     let lineHex: UInt32
     let textLightHex: UInt32
@@ -129,6 +112,28 @@ struct AccentPalette {
     let buttonHex: UInt32
     let selectedLightHex: UInt32
     let selectedDarkHex: UInt32
+    let paperLightHex: UInt32
+    let paperDarkHex: UInt32
+    let cardLightHex: UInt32
+    let cardDarkHex: UInt32
+    let raisedLightHex: UInt32
+    let raisedDarkHex: UInt32
+    let inputLightHex: UInt32
+    let inputDarkHex: UInt32
+    let borderLightHex: UInt32
+    let borderDarkHex: UInt32
+    let inkLightHex: UInt32
+    let inkDarkHex: UInt32
+    let mutedLightHex: UInt32
+    let mutedDarkHex: UInt32
+    let glassLightHex: UInt32
+    let glassDarkHex: UInt32
+    let successLightHex: UInt32
+    let successDarkHex: UInt32
+    let warningLightHex: UInt32
+    let warningDarkHex: UInt32
+    let dangerLightHex: UInt32
+    let dangerDarkHex: UInt32
 
     var line: Color { SDTheme.dynamic(light: lineHex, dark: lineHex) }
     var text: Color { SDTheme.dynamic(light: textLightHex, dark: textDarkHex) }
@@ -136,33 +141,131 @@ struct AccentPalette {
     var selectedFill: Color {
         SDTheme.dynamic(light: selectedLightHex, dark: selectedDarkHex)
     }
+    /// 页底画布
+    var paper: Color { SDTheme.dynamic(light: paperLightHex, dark: paperDarkHex) }
+    /// 正文实色卡 / 侧栏行底
+    var card: Color { SDTheme.dynamic(light: cardLightHex, dark: cardDarkHex) }
+    /// 凸起面（内容行、次级块）
+    var raised: Color { SDTheme.dynamic(light: raisedLightHex, dark: raisedDarkHex) }
+    /// 输入面
+    var input: Color { SDTheme.dynamic(light: inputLightHex, dark: inputDarkHex) }
+    /// 分隔线与卡边
+    var border: Color { SDTheme.dynamic(light: borderLightHex, dark: borderDarkHex) }
+    /// 主文字
+    var ink: Color { SDTheme.dynamic(light: inkLightHex, dark: inkDarkHex) }
+    /// 次级文字
+    var muted: Color { SDTheme.dynamic(light: mutedLightHex, dark: mutedDarkHex) }
+    /// 玻璃承载层 tint（底栏/工具栏玻璃底色随主题）
+    var glassTint: Color {
+        SDTheme.dynamic(light: glassLightHex, dark: glassDarkHex)
+    }
+    /// 完好 / 成功（状态色保留，只微调明度保对比）
+    var success: Color {
+        SDTheme.dynamic(light: successLightHex, dark: successDarkHex)
+    }
+    /// 警告 / 旧版加密
+    var warning: Color {
+        SDTheme.dynamic(light: warningLightHex, dark: warningDarkHex)
+    }
+    /// 损坏 / 失败
+    var danger: Color {
+        SDTheme.dynamic(light: dangerLightHex, dark: dangerDarkHex)
+    }
 
-    /// 由任意线条色推导整套：文字色向黑/白混到四类底全部达标
-    /// （纸/卡/选中底 + 芯片合成底，即文字色 14% 叠卡与叠纸、
-    /// 深色叠深卡与叠暖黑，取差者），下限 4.7 不四舍五入；
-    /// 按钮底向黑混到白字达标，选中底向纸/暖黑混浅。
-    /// 自定义颜色走这条；预设用预先算好的同口径数值。
+    /// 由任意线条色推导整套主题（预设与自定义同一公式、双端同值）。
+    /// 表面：HSL 色相取线条色，饱和 = 线条饱和 × 系数封顶，
+    /// 明度固定档；选中底 = 线条向画布混；玻璃 tint = 卡向线条混。
+    /// 文字：向黑/白混到对全部承载底与芯片合成底 ≥4.75，
+    /// 按钮底向黑混到白字 ≥4.85。黑白灰饱和 0 → 全中性。
     static func derived(fromLineHex hex: UInt32) -> AccentPalette {
-        let selectedLight = mix(hex, toward: 0xFAF9F5, fraction: 0.85)
-        let selectedDark = mix(hex, toward: 0x1C1712, fraction: 0.78)
+        let hsl = hslComponents(hex)
+        func surface(_ factor: Double, _ cap: Double, _ lightness: Double) -> UInt32 {
+            hslHex(
+                hue: hsl.hue,
+                saturation: min(hsl.saturation * factor, cap),
+                lightness: lightness
+            )
+        }
+        // 浅色表面
+        let paperL = surface(0.48, 0.30, 0.948)
+        let cardL = surface(0.20, 0.12, 0.992)
+        let raisedL = surface(0.55, 0.34, 0.918)
+        let inputL = surface(0.45, 0.30, 0.932)
+        let borderL = surface(0.48, 0.32, 0.835)
+        // 深色表面
+        let paperD = surface(0.55, 0.34, 0.082)
+        let cardD = surface(0.48, 0.30, 0.140)
+        let raisedD = surface(0.44, 0.28, 0.185)
+        let inputD = raisedD
+        let borderD = surface(0.40, 0.26, 0.260)
+
+        let selectedL = mix(hex, toward: paperL, fraction: 0.85)
+        let selectedD = mix(hex, toward: paperD, fraction: 0.78)
+        // 内容行底：凸起面 45% 叠卡（芯片实际落点，取差者兜底）
+        let rowL = mix(cardL, toward: raisedL, fraction: 0.45)
+        let rowD = mix(cardD, toward: raisedD, fraction: 0.45)
+        let basesL = [paperL, cardL, raisedL, inputL, selectedL]
+        let basesD = [paperD, cardD, raisedD, inputD, selectedD]
+        let chipBasesL = [cardL, paperL, rowL]
+        let chipBasesD = [cardD, paperD, rowD]
+
+        func textLight(_ base: UInt32) -> UInt32 {
+            mixUntilContrast(
+                base, toward: 0x000000,
+                backgrounds: basesL, chipBases: chipBasesL, minimum: 4.75
+            )
+        }
+        func textDark(_ base: UInt32) -> UInt32 {
+            mixUntilContrast(
+                base, toward: 0xFFFFFF,
+                backgrounds: basesD, chipBases: chipBasesD, minimum: 4.75
+            )
+        }
+        func plainLight(_ base: UInt32) -> UInt32 {
+            mixUntilContrast(
+                base, toward: 0x000000,
+                backgrounds: basesL, chipBases: [], minimum: 4.75
+            )
+        }
+        func plainDark(_ base: UInt32) -> UInt32 {
+            mixUntilContrast(
+                base, toward: 0xFFFFFF,
+                backgrounds: basesD, chipBases: [], minimum: 4.75
+            )
+        }
+
         return AccentPalette(
             lineHex: hex,
-            textLightHex: mixUntilContrast(
-                hex, toward: 0x000000,
-                backgrounds: [0xFAF9F5, 0xFFFFFF, selectedLight],
-                chipBases: [0xFFFFFF, 0xFAF9F5], minimum: 4.7
-            ),
-            textDarkHex: mixUntilContrast(
-                hex, toward: 0xFFFFFF,
-                backgrounds: [0x1C1712, 0x2A221B, selectedDark],
-                chipBases: [0x2A221B, 0x1C1712], minimum: 4.7
-            ),
+            textLightHex: textLight(hex),
+            textDarkHex: textDark(hex),
             buttonHex: mixUntilContrast(
                 hex, toward: 0x000000,
-                backgrounds: [0xFFFFFF], chipBases: [], minimum: 4.8
+                backgrounds: [0xFFFFFF], chipBases: [], minimum: 4.85
             ),
-            selectedLightHex: selectedLight,
-            selectedDarkHex: selectedDark
+            selectedLightHex: selectedL,
+            selectedDarkHex: selectedD,
+            paperLightHex: paperL,
+            paperDarkHex: paperD,
+            cardLightHex: cardL,
+            cardDarkHex: cardD,
+            raisedLightHex: raisedL,
+            raisedDarkHex: raisedD,
+            inputLightHex: inputL,
+            inputDarkHex: inputD,
+            borderLightHex: borderL,
+            borderDarkHex: borderD,
+            inkLightHex: plainLight(surface(0.50, 0.34, 0.125)),
+            inkDarkHex: plainDark(surface(0.45, 0.30, 0.920)),
+            mutedLightHex: plainLight(surface(0.38, 0.26, 0.355)),
+            mutedDarkHex: plainDark(surface(0.36, 0.24, 0.685)),
+            glassLightHex: mix(cardL, toward: hex, fraction: 0.10),
+            glassDarkHex: mix(cardD, toward: hex, fraction: 0.14),
+            successLightHex: textLight(0x2E6B34),
+            successDarkHex: textDark(0x8FCB9B),
+            warningLightHex: textLight(0x895700),
+            warningDarkHex: textDark(0xE3B341),
+            dangerLightHex: textLight(0xB3261E),
+            dangerDarkHex: textDark(0xF2B8B5)
         )
     }
 
@@ -170,6 +273,52 @@ struct AccentPalette {
         (Double((hex >> 16) & 0xFF) / 255,
          Double((hex >> 8) & 0xFF) / 255,
          Double(hex & 0xFF) / 255)
+    }
+
+    private static func hslComponents(
+        _ hex: UInt32
+    ) -> (hue: Double, saturation: Double, lightness: Double) {
+        let c = components(hex)
+        let maxV = max(c.0, c.1, c.2)
+        let minV = min(c.0, c.1, c.2)
+        let lightness = (maxV + minV) / 2
+        let d = maxV - minV
+        if d == 0 { return (0, 0, lightness) }
+        let saturation = lightness > 0.5
+            ? d / (2 - maxV - minV) : d / (maxV + minV)
+        var hue: Double
+        if maxV == c.0 {
+            hue = ((c.1 - c.2) / d).truncatingRemainder(dividingBy: 6)
+        } else if maxV == c.1 {
+            hue = (c.2 - c.0) / d + 2
+        } else {
+            hue = (c.0 - c.1) / d + 4
+        }
+        hue /= 6
+        if hue < 0 { hue += 1 }
+        return (hue, saturation, lightness)
+    }
+
+    private static func hslHex(
+        hue: Double, saturation: Double, lightness: Double
+    ) -> UInt32 {
+        let chroma = (1 - abs(2 * lightness - 1)) * saturation
+        let x = chroma
+            * (1 - abs((hue * 6).truncatingRemainder(dividingBy: 2) - 1))
+        let m = lightness - chroma / 2
+        let rgb: (Double, Double, Double)
+        switch hue * 6 {
+        case ..<1: rgb = (chroma, x, 0)
+        case ..<2: rgb = (x, chroma, 0)
+        case ..<3: rgb = (0, chroma, x)
+        case ..<4: rgb = (0, x, chroma)
+        case ..<5: rgb = (x, 0, chroma)
+        default: rgb = (chroma, 0, x)
+        }
+        func channel(_ value: Double) -> UInt32 {
+            UInt32(max(0, min(255, (value + m) * 255 + 0.5)))
+        }
+        return (channel(rgb.0) << 16) | (channel(rgb.1) << 8) | channel(rgb.2)
     }
 
     private static func mix(_ hex: UInt32, toward target: UInt32, fraction: Double) -> UInt32 {
@@ -217,7 +366,7 @@ struct AccentPalette {
     }
 
     /// 向 target 逐步混色，直到对全部 backgrounds 与全部
-    /// 芯片合成底（chipBases）的对比都 ≥ minimum。
+    /// 芯片合成底（chipBases）的对比都 ≥ minimum（不四舍五入）。
     private static func mixUntilContrast(
         _ hex: UInt32, toward target: UInt32,
         backgrounds: [UInt32], chipBases: [UInt32], minimum: Double
@@ -228,7 +377,7 @@ struct AccentPalette {
         }
         var fraction = 0.0
         var result = hex
-        while !passes(result), fraction < 0.9 {
+        while !passes(result), fraction < 0.95 {
             fraction += 0.01
             result = mix(hex, toward: target, fraction: fraction)
         }
@@ -236,10 +385,8 @@ struct AccentPalette {
     }
 }
 
-/// 外观预设：默认陶土橙 + 五套莫奈色，线条色与安卓同名同值。
-/// 文字数值按 derived 新口径预先算好：四类底（纸/卡/选中/
-/// 芯片合成底）全部 ≥4.7；陶土橙文字只微调一档过芯片底，
-/// 线条色与选中底不变。
+/// 外观预设：陶土橙 + 五套莫奈色 + 黑白灰，线条色与安卓同名同值，
+/// 整套表面由 derived 同公式派生；自定义按用户色同路推导。
 enum AppearancePreset: String, CaseIterable, Identifiable {
     case terracotta = "terracotta"
     case waterLily = "waterLily"
@@ -247,6 +394,7 @@ enum AppearancePreset: String, CaseIterable, Identifiable {
     case sunsetGold = "sunsetGold"
     case sakura = "sakura"
     case nightBlue = "nightBlue"
+    case monoGray = "monoGray"
     case custom = "custom"
 
     var id: String { rawValue }
@@ -259,46 +407,28 @@ enum AppearancePreset: String, CaseIterable, Identifiable {
         case .sunsetGold: return "落日金"
         case .sakura: return "樱粉"
         case .nightBlue: return "夜蓝"
+        case .monoGray: return "黑白灰"
         case .custom: return "自定义"
         }
     }
 
-    /// 预设色板；自定义返回 nil，由用户选的色推导。
-    var palette: AccentPalette? {
+    /// 预设线条色；自定义返回 nil，由用户选的色推导。
+    var lineHex: UInt32? {
         switch self {
-        case .terracotta:
-            return AccentPalette(
-                lineHex: 0xD97757, textLightHex: 0x9E4928, textDarkHex: 0xE89B78,
-                buttonHex: 0xB4552D, selectedLightHex: 0xF3E7D8, selectedDarkHex: 0x3A2C20
-            )
-        case .waterLily:
-            return AccentPalette(
-                lineHex: 0x7A7FC4, textLightHex: 0x5A5E91, textDarkHex: 0x999CD2,
-                buttonHex: 0x696DA9, selectedLightHex: 0xE7E7EE, selectedDarkHex: 0x312E39
-            )
-        case .mistGreen:
-            return AccentPalette(
-                lineHex: 0x6FA287, textLightHex: 0x486958, textDarkHex: 0x7CAA92,
-                buttonHex: 0x537A65, selectedLightHex: 0xE5ECE4, selectedDarkHex: 0x2E362C
-            )
-        case .sunsetGold:
-            return AccentPalette(
-                lineHex: 0xC9973F, textLightHex: 0x7D5E27, textDarkHex: 0xCA9943,
-                buttonHex: 0x8F6B2D, selectedLightHex: 0xF3EADA, selectedDarkHex: 0x42331C
-            )
-        case .sakura:
-            return AccentPalette(
-                lineHex: 0xC97B8E, textLightHex: 0x87525F, textDarkHex: 0xD18D9E,
-                buttonHex: 0x9D606F, selectedLightHex: 0xF3E6E6, selectedDarkHex: 0x422D2D
-            )
-        case .nightBlue:
-            return AccentPalette(
-                lineHex: 0x4A6FA5, textLightHex: 0x436495, textDarkHex: 0x8BA3C5,
-                buttonHex: 0x4A6FA5, selectedLightHex: 0xE0E4E9, selectedDarkHex: 0x262A32
-            )
-        case .custom:
-            return nil
+        case .terracotta: return 0xD97757
+        case .waterLily: return 0x7A7FC4
+        case .mistGreen: return 0x6FA287
+        case .sunsetGold: return 0xC9973F
+        case .sakura: return 0xC97B8E
+        case .nightBlue: return 0x4A6FA5
+        case .monoGray: return 0x808080
+        case .custom: return nil
         }
+    }
+
+    /// 预设色板；自定义返回 nil。
+    var palette: AccentPalette? {
+        lineHex.map { AccentPalette.derived(fromLineHex: $0) }
     }
 
     /// 当前生效色板：自定义按用户色推导，其余用预设。

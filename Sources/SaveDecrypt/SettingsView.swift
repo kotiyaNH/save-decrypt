@@ -654,7 +654,7 @@ struct SettingsView: View {
                 )
             }
             .scrollContentBackground(.hidden)
-            .background(SDTheme.paper.ignoresSafeArea())
+            .background(accent.paper.ignoresSafeArea())
             .tint(accent.text)
             .frame(maxWidth: compactHeight ? 640 : .infinity)
             .frame(maxWidth: .infinity)
@@ -691,12 +691,12 @@ struct SettingsCategoryColumn: View {
                 } label: {
                     Label(category.rawValue, systemImage: category.icon)
                         .foregroundStyle(
-                            session.selectedCategory == category ? accent.text : SDTheme.ink
+                            session.selectedCategory == category ? accent.text : accent.ink
                         )
                 }
                 .listRowBackground(
                     session.selectedCategory == category
-                        ? accent.selectedFill : SDTheme.card
+                        ? accent.selectedFill : accent.card
                 )
                 .animation(
                     SDMotion.animation(reduceMotion: reduceMotion),
@@ -705,7 +705,7 @@ struct SettingsCategoryColumn: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .background(SDTheme.paper.ignoresSafeArea())
+        .background(accent.paper.ignoresSafeArea())
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -744,7 +744,7 @@ struct SettingsDetailColumn: View {
             )
         }
         .scrollContentBackground(.hidden)
-        .background(SDTheme.paper.ignoresSafeArea())
+        .background(accent.paper.ignoresSafeArea())
         .tint(accent.text)
         .id(session.selectedCategory)
         .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
@@ -821,21 +821,22 @@ private struct SettingsHeader: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("存档解密")
                         .font(SDTheme.serifHeadline(compactHeight ? 18 : 20))
-                        .foregroundStyle(SDTheme.ink)
+                        .foregroundStyle(accent.ink)
                     Text("网易 Minecraft 存档解密工具")
                         .font(.subheadline)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text("版本 \(session.versionText) · 全部在本机处理")
                         .font(.caption)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                         .lineLimit(1)
                 }
             }
             .padding(.vertical, compactHeight ? 2 : SDTheme.Space.hair)
             .accessibilityElement(children: .combine)
         }
+        .listRowBackground(accent.card)
     }
 }
 
@@ -863,7 +864,7 @@ private struct SettingsSections: View {
                 }
                 Text("选文件后只读检查存档是否损坏（文件头、中央目录、关键条目 CRC、level.dat、db/CURRENT 与 MANIFEST、加密魔数、世界根），不修改原文件，结果显示在解密页；关闭后仍可在解密页手动检测。")
                     .font(.footnote)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
                 Button {
                     session.rewatchRequested = true
                 } label: {
@@ -874,6 +875,7 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "默认选项")
             }
+            .listRowBackground(accent.card)
         }
 
         if category == nil || category == .appearance {
@@ -895,7 +897,7 @@ private struct SettingsSections: View {
                                 )
                                 .accessibilityHidden(true)
                             Text(preset.displayName)
-                                .foregroundStyle(SDTheme.ink)
+                                .foregroundStyle(accent.ink)
                             Spacer(minLength: 0)
                             if appearancePreset == preset.rawValue {
                                 Image(systemName: "checkmark")
@@ -921,7 +923,7 @@ private struct SettingsSections: View {
                             .frame(width: 28, height: 28)
                             .accessibilityHidden(true)
                         Text("自定义颜色")
-                            .foregroundStyle(SDTheme.ink)
+                            .foregroundStyle(accent.ink)
                         Spacer(minLength: 0)
                         if appearancePreset == AppearancePreset.custom.rawValue {
                             Image(systemName: "checkmark")
@@ -933,9 +935,9 @@ private struct SettingsSections: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                Text("换的是钥匙齿线、选中状态和按钮的颜色，深色模式自动配一档亮色文字。选完马上生效，重启也保留。")
+                Text("背景、卡片、钥匙齿线、选中状态和按钮会一起换成这套颜色，深色模式自动配一档亮色文字。选完马上生效，重启也保留。")
                     .font(.footnote)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
                     .animation(
                         SDMotion.animation(reduceMotion: reduceMotion),
                         value: appearancePreset
@@ -943,17 +945,18 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "外观")
             }
+            .listRowBackground(accent.card)
         }
 
         if category == nil || category == .storage {
             Section {
                 LabeledContent("解密结果占用") {
                     Text(session.outputSizeText)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 LabeledContent("待处理占用") {
                     Text(session.stagingSizeText)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 Button(role: .destructive) {
                     session.requestCleanup()
@@ -962,7 +965,7 @@ private struct SettingsSections: View {
                         session.isCleaning ? "清理中…" : "清理全部结果文件",
                         systemImage: "trash"
                     )
-                    .foregroundStyle(SDTheme.danger)
+                    .foregroundStyle(accent.danger)
                 }
                 .disabled(session.isCleaning || session.isRefreshingCleanup)
                 .animation(
@@ -986,21 +989,22 @@ private struct SettingsSections: View {
                 }
                 Text("清理只删 App 里的结果文件、待处理副本和外部打开时留下的副本（含 Inbox），不碰「文件」里的原始存档；历史记录会保留，但结果文件将无法再分享。")
                     .font(.footnote)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
             } header: {
                 SDSectionHeader(title: "存储管理")
             }
+            .listRowBackground(accent.card)
         }
 
         if category == nil || category == .update {
             Section {
                 LabeledContent("当前版本") {
                     Text(session.versionText)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 Text("仓库已公开，点下面链接看最新正式版；这里不做假的自动检查。")
                     .font(.footnote)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
                 linkRow(
                     title: "查看最新正式版",
                     subtitle: "GitHub Releases",
@@ -1010,6 +1014,7 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "检查更新")
             }
+            .listRowBackground(accent.card)
         }
 
         if category == nil || category == .links {
@@ -1035,16 +1040,18 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "友情链接")
             }
+            .listRowBackground(accent.card)
         }
 
         if category == nil || category == .about {
             Section {
                 Text("安卓版「网易存档解密」作者：重炮林杰，同样参考了 Jerbvsjhs 的工具。感谢两位上游作者。本应用与网易及 Mojang 无关，存档文件不会上传到任何服务器。")
                     .font(.footnote)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
             } header: {
                 SDSectionHeader(title: "关于")
             }
+            .listRowBackground(accent.card)
         }
     }
 
@@ -1070,19 +1077,19 @@ private struct SettingsSections: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .foregroundStyle(SDTheme.ink)
+                        .foregroundStyle(accent.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.up.right")
                     .font(.caption)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
                     .accessibilityHidden(true)
             }
             .frame(minHeight: 44)

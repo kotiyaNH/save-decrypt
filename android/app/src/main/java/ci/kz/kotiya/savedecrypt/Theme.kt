@@ -89,18 +89,19 @@ import kotlin.math.sin
 internal val LocalSdBottomInset = compositionLocalOf { 0.dp }
 
 internal object SdOrange {
-    val Line = Color(0xFFD97757)
-    val LineSoft = Color(0xFFE8A87C)
-    // Deep 白字对比 4.948（≥4.8）；DeepText 对纸/卡/选中/芯片合成底均≥4.7
-    val Deep = Color(0xFFB5532E)
-    val DeepText = Color(0xFF9C4525)
-    val Cream = Color(0xFFFAF9F5)
-    val WarmBlack = Color(0xFF1C1917)
     val Serif = FontFamily.Serif
 }
 
-
-/** 外观颜色：一套线条色 + 派生的深色/文字色。默认陶土橙保留原值不漂移。 */
+/**
+ * 主题单源派生（与 iOS 逐值同公式）：一个线条色派生整套表面，
+ * 画布/卡片/凸起面/输入面/侧栏/底栏玻璃/文字/选中/滑杆/开关
+ * 全部随主题色相轻染，不再恒奶油纸/暖黑（kotiya 2026-12-28
+ * 真机报：选睡莲蓝紫背景还是暖黑）。表面取线条色 HSL 色相，
+ * 饱和 = 线条饱和 × 系数封顶、明度固定档；黑白灰饱和为 0，
+ * 整套天然中性灰阶零暖残留。文字类向黑/白混到对全部承载底
+ * （画布/卡/凸起/输入/选中 + 芯片 14% 合成底）≥4.75 不四舍五入，
+ * 主按钮白字 ≥4.85；状态色保留原色相只微调明度。
+ */
 internal class SdAccent(
     val id: String,
     val name: String,
@@ -110,6 +111,28 @@ internal class SdAccent(
     val textDark: Color,
     val selLight: Color,
     val selDark: Color,
+    val paperLight: Color,
+    val paperDark: Color,
+    val cardLight: Color,
+    val cardDark: Color,
+    val raisedLight: Color,
+    val raisedDark: Color,
+    val inputLight: Color,
+    val inputDark: Color,
+    val borderLight: Color,
+    val borderDark: Color,
+    val inkLight: Color,
+    val inkDark: Color,
+    val mutedLight: Color,
+    val mutedDark: Color,
+    val glassLight: Color,
+    val glassDark: Color,
+    val successLight: Color,
+    val successDark: Color,
+    val warnLight: Color,
+    val warnDark: Color,
+    val dangerLight: Color,
+    val dangerDark: Color,
 )
 
 private fun sdBlend(a: Color, b: Color, k: Float): Color = Color(
@@ -121,7 +144,7 @@ private fun sdBlend(a: Color, b: Color, k: Float): Color = Color(
 private fun sdLuminance(c: Color): Double {
     fun f(v: Float): Double {
         val x = v.toDouble()
-        return if (x <= 0.04045) x / 12.92
+        return if (x <= 0.03928) x / 12.92
         else Math.pow((x + 0.055) / 1.055, 2.4)
     }
     return 0.2126 * f(c.red) + 0.7152 * f(c.green) + 0.0722 * f(c.blue)
@@ -133,106 +156,151 @@ private fun sdContrast(a: Color, b: Color): Double {
     return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
 }
 
-/** HSL 明度平移，保色相不混灰。 */
-private fun sdShiftLightness(c: Color, dl: Float): Color {
+/** 线条色 HSL 分量（色相 0..1）。 */
+private fun sdHsl(c: Color): Triple<Float, Float, Float> {
     val max = maxOf(c.red, c.green, c.blue)
     val min = minOf(c.red, c.green, c.blue)
     val l = (max + min) / 2f
     val d = max - min
-    val sat = if (d == 0f) 0f
-    else if (l > 0.5f) d / (2f - max - min) else d / (max + min)
-    val hue = when {
-        d == 0f -> 0f
-        max == c.red -> ((c.green - c.blue) / d) % 6f
-        max == c.green -> (c.blue - c.red) / d + 2f
+    if (d == 0f) return Triple(0f, 0f, l)
+    val sat = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+    var hue = when (max) {
+        c.red -> ((c.green - c.blue) / d) % 6f
+        c.green -> (c.blue - c.red) / d + 2f
         else -> (c.red - c.green) / d + 4f
-    } * 60f
-    val hueNorm = ((hue % 360f) + 360f) % 360f
-    val nl = (l + dl).coerceIn(0f, 1f)
-    val chroma = (1f - kotlin.math.abs(2f * nl - 1f)) * sat
-    val x = chroma * (1f - kotlin.math.abs((hueNorm / 60f) % 2f - 1f))
-    val m = nl - chroma / 2f
+    } / 6f
+    if (hue < 0f) hue += 1f
+    return Triple(hue, sat, l)
+}
+
+private fun sdHslColor(hue: Float, saturation: Float, lightness: Float): Color {
+    val chroma = (1f - kotlin.math.abs(2f * lightness - 1f)) * saturation
+    val x = chroma * (1f - kotlin.math.abs((hue * 6f) % 2f - 1f))
+    val m = lightness - chroma / 2f
     val (r, g, b) = when {
-        hueNorm < 60f -> Triple(chroma, x, 0f)
-        hueNorm < 120f -> Triple(x, chroma, 0f)
-        hueNorm < 180f -> Triple(0f, chroma, x)
-        hueNorm < 240f -> Triple(0f, x, chroma)
-        hueNorm < 300f -> Triple(x, 0f, chroma)
+        hue * 6f < 1f -> Triple(chroma, x, 0f)
+        hue * 6f < 2f -> Triple(x, chroma, 0f)
+        hue * 6f < 3f -> Triple(0f, chroma, x)
+        hue * 6f < 4f -> Triple(0f, x, chroma)
+        hue * 6f < 5f -> Triple(x, 0f, chroma)
         else -> Triple(chroma, 0f, x)
     }
     return Color(r + m, g + m, b + m)
 }
 
-/**
- * 芯片合成底：SdChip 文字色 alpha 0.14 叠在承载底上。
- * 承载底取白卡/奶油纸（浅）与深卡/暖黑（深），外加内容行
- * raisedBg 半透明叠卡的合成底（芯片实际落点，取差者兜底）。
- */
+/** 芯片合成底：SdChip 文字色 alpha 0.14 叠在承载底上。 */
 private fun sdChipBg(text: Color, under: Color): Color =
     sdBlend(under, text, 0.14f)
 
-/**
- * 由线条色派生整套：deep 白字对比≥4.8（与 iOS 同口径，不贴 4.5 线）；
- * textLight 对奶油纸/白卡/浅选中底/芯片合成底、textDark 对
- * 暖黑/深卡/深选中底/芯片合成底均≥4.7（不四舍五入）。
- */
+/** 向 target 逐步混色，直到对全部承载底与芯片合成底 ≥ minimum。 */
+private fun sdAdjust(
+    base: Color,
+    target: Color,
+    backgrounds: List<Color>,
+    chipBases: List<Color>,
+    minimum: Double = 4.75,
+): Color {
+    var k = 0f
+    while (k <= 0.95f) {
+        val cand = sdBlend(base, target, k)
+        if (backgrounds.all { sdContrast(cand, it) >= minimum } &&
+            chipBases.all { sdContrast(cand, sdChipBg(cand, it)) >= minimum }
+        ) {
+            return cand
+        }
+        k += 0.01f
+    }
+    return sdBlend(base, target, 0.95f)
+}
+
+/** 由线条色派生整套主题（预设与自定义同一公式、双端同值）。 */
 internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
-    val selLight = sdBlend(line, SdOrange.Cream, 0.82f)
-    val selDark = sdBlend(line, SdOrange.WarmBlack, 0.78f)
-    // 内容行底：raisedBg alpha 0.45 叠卡（ContentRow 实际承载面）
-    val rowLight = sdBlend(Color.White, Color(0xFFF3E7D8), 0.45f)
-    val rowDark = sdBlend(Color(0xFF292524), Color(0xFF332C27), 0.45f)
-    var deep = line
-    while (sdContrast(Color.White, deep) < 4.8) {
-        deep = sdShiftLightness(deep, -0.01f)
-    }
-    var textLight = line
-    while (minOf(
-            sdContrast(textLight, SdOrange.Cream),
-            sdContrast(textLight, Color.White),
-            sdContrast(textLight, selLight),
-            sdContrast(textLight, sdChipBg(textLight, Color.White)),
-            sdContrast(textLight, sdChipBg(textLight, SdOrange.Cream)),
-            sdContrast(textLight, sdChipBg(textLight, rowLight)),
-        ) < 4.7
-    ) {
-        textLight = sdShiftLightness(textLight, -0.01f)
-    }
-    var textDark = line
-    while (minOf(
-            sdContrast(textDark, SdOrange.WarmBlack),
-            sdContrast(textDark, Color(0xFF292524)),
-            sdContrast(textDark, selDark),
-            sdContrast(textDark, sdChipBg(textDark, Color(0xFF292524))),
-            sdContrast(textDark, sdChipBg(textDark, SdOrange.WarmBlack)),
-            sdContrast(textDark, sdChipBg(textDark, rowDark)),
-        ) < 4.7
-    ) {
-        textDark = sdShiftLightness(textDark, 0.01f)
-    }
-    return SdAccent(id, name, line, deep, textLight, textDark, selLight, selDark)
+    val (hue, sat, _) = sdHsl(line)
+    fun surface(factor: Float, cap: Float, lightness: Float): Color =
+        sdHslColor(hue, minOf(sat * factor, cap), lightness)
+    // 浅色表面
+    val paperL = surface(0.48f, 0.30f, 0.948f)
+    val cardL = surface(0.20f, 0.12f, 0.992f)
+    val raisedL = surface(0.55f, 0.34f, 0.918f)
+    val inputL = surface(0.45f, 0.30f, 0.932f)
+    val borderL = surface(0.48f, 0.32f, 0.835f)
+    // 深色表面
+    val paperD = surface(0.55f, 0.34f, 0.082f)
+    val cardD = surface(0.48f, 0.30f, 0.140f)
+    val raisedD = surface(0.44f, 0.28f, 0.185f)
+    val inputD = raisedD
+    val borderD = surface(0.40f, 0.26f, 0.260f)
+
+    val selL = sdBlend(line, paperL, 0.85f)
+    val selD = sdBlend(line, paperD, 0.78f)
+    // 内容行底：凸起面 45% 叠卡（芯片实际落点，取差者兜底）
+    val rowL = sdBlend(cardL, raisedL, 0.45f)
+    val rowD = sdBlend(cardD, raisedD, 0.45f)
+    val basesL = listOf(paperL, cardL, raisedL, inputL, selL)
+    val basesD = listOf(paperD, cardD, raisedD, inputD, selD)
+    val chipsL = listOf(cardL, paperL, rowL)
+    val chipsD = listOf(cardD, paperD, rowD)
+
+    fun textLight(base: Color) =
+        sdAdjust(base, Color.Black, basesL, chipsL)
+    fun textDark(base: Color) =
+        sdAdjust(base, Color.White, basesD, chipsD)
+    fun plainLight(base: Color) =
+        sdAdjust(base, Color.Black, basesL, emptyList())
+    fun plainDark(base: Color) =
+        sdAdjust(base, Color.White, basesD, emptyList())
+
+    return SdAccent(
+        id = id,
+        name = name,
+        line = line,
+        deep = sdAdjust(line, Color.Black, listOf(Color.White), emptyList(), 4.85),
+        textLight = textLight(line),
+        textDark = textDark(line),
+        selLight = selL,
+        selDark = selD,
+        paperLight = paperL,
+        paperDark = paperD,
+        cardLight = cardL,
+        cardDark = cardD,
+        raisedLight = raisedL,
+        raisedDark = raisedD,
+        inputLight = inputL,
+        inputDark = inputD,
+        borderLight = borderL,
+        borderDark = borderD,
+        inkLight = plainLight(surface(0.50f, 0.34f, 0.125f)),
+        inkDark = plainDark(surface(0.45f, 0.30f, 0.920f)),
+        mutedLight = plainLight(surface(0.38f, 0.26f, 0.355f)),
+        mutedDark = plainDark(surface(0.36f, 0.24f, 0.685f)),
+        glassLight = sdBlend(cardL, line, 0.10f),
+        glassDark = sdBlend(cardD, line, 0.14f),
+        successLight = textLight(Color(0xFF1E6B4F)),
+        successDark = textDark(Color(0xFF7FD1AE)),
+        warnLight = textLight(Color(0xFF7A4D00)),
+        warnDark = textDark(Color(0xFFF2D38A)),
+        dangerLight = textLight(Color(0xFFA8372C)),
+        dangerDark = textDark(Color(0xFFFF8A80)),
+    )
 }
 
 /** 色块上的勾选标记色：白/深字取对比高者（浅色线条色上白勾仅 2.6-3.1）。 */
 internal fun sdOnColor(bg: Color): Color =
-    if (sdContrast(Color.White, bg) >= sdContrast(Color(0xFF292524), bg)) {
+    if (sdContrast(Color.White, bg) >= sdContrast(Color(0xFF242424), bg)) {
         Color.White
     } else {
-        Color(0xFF292524)
+        Color(0xFF242424)
     }
 
-/** 预设：默认陶土橙 + 五套莫奈色（线条色双端同口径）。 */
+/** 预设：陶土橙 + 五套莫奈色 + 黑白灰（线条色双端同名同值）。 */
 internal val sdAccentPresets: List<SdAccent> = listOf(
-    SdAccent(
-        "terracotta", "陶土橙", SdOrange.Line, SdOrange.Deep,
-        SdOrange.DeepText, Color(0xFFF0B48E),
-        Color(0xFFF7E3D3), Color(0xFF4A2E20),
-    ),
+    sdDeriveAccent("terracotta", "陶土橙", Color(0xFFD97757)),
     sdDeriveAccent("waterlily", "睡莲蓝紫", Color(0xFF7A7FC4)),
     sdDeriveAccent("mistgreen", "雾绿", Color(0xFF6FA287)),
     sdDeriveAccent("sunsetgold", "落日金", Color(0xFFC9973F)),
     sdDeriveAccent("sakura", "樱粉", Color(0xFFC97B8E)),
     sdDeriveAccent("nightblue", "夜蓝", Color(0xFF4A6FA5)),
+    sdDeriveAccent("monoGray", "黑白灰", Color(0xFF808080)),
 )
 
 internal fun sdAccentById(id: String?, customArgb: Int): SdAccent =
@@ -252,6 +320,7 @@ internal class SdPalette(
     val lineSoft: Color,
     val selBg: Color,
     val inputBg: Color,
+    val glassBg: Color,
     val warnBg: Color,
     val warnText: Color,
     val danger: Color,
@@ -259,49 +328,48 @@ internal class SdPalette(
     val controlBorder: Color,
 )
 
+/** 当前深浅 + 主题色板 → 全应用语义色，表面全部来自派生色板。 */
 internal fun sdPalette(
     dark: Boolean,
     accent: SdAccent = sdAccentPresets[0],
 ): SdPalette = if (dark) SdPalette(
-    appBg = SdOrange.WarmBlack,
-    panelBg = Color(0xFF292524),
-    raisedBg = Color(0xFF332C27),
-    border = Color(0xFF453C35),
-    text = Color(0xFFF5F0E8),
-    muted = Color(0xFFB8A99A),
+    appBg = accent.paperDark,
+    panelBg = accent.cardDark,
+    raisedBg = accent.raisedDark,
+    border = accent.borderDark,
+    text = accent.inkDark,
+    muted = accent.mutedDark,
     accent = accent.deep,
     accentText = accent.textDark,
     line = accent.line,
-    lineSoft = if (accent.id == "terracotta") Color(0xFFC97B54)
-    else sdBlend(accent.line, Color.White, 0.18f),
+    lineSoft = sdBlend(accent.line, Color.White, 0.18f),
     selBg = accent.selDark,
-    inputBg = Color(0xFF332C27),
+    inputBg = accent.inputDark,
+    glassBg = accent.glassDark,
     warnBg = Color(0xFF4A3A12),
-    warnText = Color(0xFFF2D38A),
-    danger = Color(0xFFFF8A80),
-    success = Color(0xFF7FD1AE),
-    controlBorder = Color(0xFF8A7A6B),
+    warnText = accent.warnDark,
+    danger = accent.dangerDark,
+    success = accent.successDark,
+    controlBorder = sdBlend(accent.line, Color.White, 0.25f),
 ) else SdPalette(
-    appBg = SdOrange.Cream,
-    panelBg = Color(0xFFFFFFFF),
-    raisedBg = Color(0xFFF3E7D8),
-    border = Color(0xFFE3D9CB),
-    text = Color(0xFF292524),
-    muted = Color(0xFF6B5D52),
+    appBg = accent.paperLight,
+    panelBg = accent.cardLight,
+    raisedBg = accent.raisedLight,
+    border = accent.borderLight,
+    text = accent.inkLight,
+    muted = accent.mutedLight,
     accent = accent.deep,
     accentText = accent.textLight,
     line = accent.line,
-    lineSoft = if (accent.id == "terracotta") SdOrange.LineSoft
-    else sdBlend(accent.line, Color.White, 0.35f),
+    lineSoft = sdBlend(accent.line, Color.White, 0.35f),
     selBg = accent.selLight,
-    inputBg = Color(0xFFF6F1E8),
+    inputBg = accent.inputLight,
+    glassBg = accent.glassLight,
     warnBg = Color(0xFFFDF3D6),
-    warnText = Color(0xFF7A4D00),
-    // danger 压深至芯片合成底（奶油/行底）≥4.7，原 B03A2E 仅 4.63/4.49
-    danger = Color(0xFFA8372C),
-    success = Color(0xFF1E6B4F),
-    controlBorder = if (accent.id == "terracotta") Color(0xFFC97B54)
-    else sdBlend(accent.line, Color.Black, 0.12f),
+    warnText = accent.warnLight,
+    danger = accent.dangerLight,
+    success = accent.successLight,
+    controlBorder = sdBlend(accent.line, Color.Black, 0.12f),
 )
 
 @Composable

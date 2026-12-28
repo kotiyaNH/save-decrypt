@@ -138,7 +138,7 @@ internal fun SettingsPane(
 
         SettingsSection(pal, "外观") {
             Text(
-                "选一个喜欢的颜色，线条、按钮和选中状态会一起换。默认陶土橙。",
+                "选一个喜欢的颜色，背景、卡片、线条、按钮和选中状态会一起换。默认陶土橙。",
                 color = pal.muted, fontSize = 13.sp, lineHeight = 20.sp,
                 modifier = Modifier.padding(vertical = 8.dp),
             )

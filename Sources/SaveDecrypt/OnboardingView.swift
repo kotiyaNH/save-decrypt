@@ -33,7 +33,7 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            SDTheme.paper.ignoresSafeArea()
+            accent.paper.ignoresSafeArea()
             WanderingKeyLines(variant: page)
                 .ignoresSafeArea()
                 .animation(
@@ -57,11 +57,11 @@ struct OnboardingView: View {
                                 .accessibilityHidden(true)
                             Text(pages[index].title)
                                 .font(SDTheme.serifTitle(compactHeight ? 28 : 38))
-                                .foregroundStyle(SDTheme.ink)
+                                .foregroundStyle(accent.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(pages[index].body)
                                 .font(.body)
-                                .foregroundStyle(SDTheme.muted)
+                                .foregroundStyle(accent.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,7 +76,7 @@ struct OnboardingView: View {
                     HStack(spacing: SDTheme.Space.tight) {
                         ForEach(pages.indices, id: \.self) { index in
                             Rectangle()
-                                .fill(index == page ? accent.text : SDTheme.line)
+                                .fill(index == page ? accent.text : accent.border)
                                 .frame(height: 3)
                                 .animation(
                                     SDMotion.animation(reduceMotion: reduceMotion),
@@ -103,14 +103,14 @@ struct OnboardingView: View {
                     if page < pages.count - 1 {
                         Button("跳过") { onFinish() }
                             .font(.subheadline)
-                            .foregroundStyle(SDTheme.muted)
+                            .foregroundStyle(accent.muted)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                             .accessibilityIdentifier("onboardingSkip")
                     } else {
                         Text("设置里可重看引导")
                             .font(.caption)
-                            .foregroundStyle(SDTheme.muted)
+                            .foregroundStyle(accent.muted)
                             .frame(minHeight: 44)
                     }
                     }

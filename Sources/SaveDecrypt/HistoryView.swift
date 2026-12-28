@@ -168,7 +168,7 @@ private struct HistoryList: View {
                     Label("暂无记录", systemImage: "clock.arrow.circlepath")
                 } description: {
                     Text("解密过的存档会出现在这里，点进去可以再次保存或分享。")
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
             } else if filteredRecords.isEmpty {
@@ -214,7 +214,7 @@ private struct HistoryList: View {
         )
         .searchable(text: $session.searchText, prompt: "搜索文件名")
         .scrollContentBackground(.hidden)
-        .background(SDTheme.paper.ignoresSafeArea())
+        .background(accent.paper.ignoresSafeArea())
         // 横屏紧凑：内容限宽 640 居中（iPad regular 不限）
         .frame(maxWidth: compactHeight ? 640 : .infinity)
         .frame(maxWidth: .infinity)
@@ -261,7 +261,7 @@ private struct HistoryList: View {
             .buttonStyle(.plain)
             .listRowBackground(
                 session.selectedRecordID == record.id
-                    ? accent.selectedFill : SDTheme.card
+                    ? accent.selectedFill : accent.card
             )
             .accessibilityAddTraits(
                 session.selectedRecordID == record.id ? .isSelected : []
@@ -274,23 +274,23 @@ private struct HistoryList: View {
             Image(systemName: record.succeeded
                 ? "checkmark.circle.fill"
                 : "exclamationmark.circle.fill")
-                .foregroundStyle(record.succeeded ? SDTheme.success : SDTheme.danger)
+                .foregroundStyle(record.succeeded ? accent.success : accent.danger)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.outputFileName ?? record.fileName)
-                    .foregroundStyle(SDTheme.ink)
+                    .foregroundStyle(accent.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text("\(record.sizeText) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             Spacer(minLength: 0)
             StatusChip(
                 text: record.succeeded ? "成功" : "失败",
-                color: record.succeeded ? SDTheme.success : SDTheme.danger
+                color: record.succeeded ? accent.success : accent.danger
             )
         }
         .padding(.vertical, compactHeight ? 2 : SDTheme.Space.hair)
@@ -379,51 +379,53 @@ struct RecordDetailView: View {
                     Image(systemName: record.succeeded
                         ? "lock.open.fill" : "exclamationmark.triangle.fill")
                         .font(.title2)
-                        .foregroundStyle(record.succeeded ? SDTheme.success : SDTheme.danger)
+                        .foregroundStyle(record.succeeded ? accent.success : accent.danger)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(record.succeeded ? "转换成功" : "转换失败")
                             .font(SDTheme.serifHeadline(19))
-                            .foregroundStyle(SDTheme.ink)
+                            .foregroundStyle(accent.ink)
                         Text(record.outputFileName ?? record.fileName)
                             .font(.subheadline)
-                            .foregroundStyle(SDTheme.muted)
+                            .foregroundStyle(accent.muted)
                             .lineLimit(2)
                             .truncationMode(.tail)
                     }
                 }
                 .padding(.vertical, SDTheme.Space.hair)
             }
+            .listRowBackground(accent.card)
 
             Section {
                 LabeledContent("转换时间") {
                     Text(record.date.formatted(date: .complete, time: .standard))
                         .multilineTextAlignment(.trailing)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 LabeledContent("距今") {
                     Text(record.date.formatted(.relative(presentation: .named)))
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 LabeledContent("源文件") {
                     Text(record.fileName)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 LabeledContent("源文件大小") {
                     Text(record.sizeText)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
                 if let outputSizeText = record.outputSizeText {
                     LabeledContent("结果大小") {
                         Text(outputSizeText)
-                            .foregroundStyle(SDTheme.muted)
+                            .foregroundStyle(accent.muted)
                     }
                 }
             } header: {
                 SDSectionHeader(title: "转换信息")
             }
+            .listRowBackground(accent.card)
 
             Section {
                 if verifiedOutputURL != nil {
@@ -449,26 +451,27 @@ struct RecordDetailView: View {
                     .disabled(session.deleteDisabled)
                     Text("可以存到「文件」、发给朋友，或直接用 Minecraft 打开导入。")
                         .font(.footnote)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 } else if record.succeeded, record.existingOutputURL != nil {
                     Label("结果文件已被同名文件取代", systemImage: "doc.questionmark")
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                     Text("同名文件大小与这条记录不符，不是这条记录生成的那份，所以不在这里分享。重新解密一次后就能再次保存。")
                         .font(.footnote)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 } else if record.succeeded {
                     Label("结果文件已不在本机", systemImage: "doc.questionmark")
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                     Text("结果文件可能已在设置里被清理，或这条是旧版本留下的记录。重新解密一次后就能在这里再次保存。")
                         .font(.footnote)
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 } else {
                     Label("没有生成结果文件", systemImage: "xmark.circle")
-                        .foregroundStyle(SDTheme.muted)
+                        .foregroundStyle(accent.muted)
                 }
             } header: {
                 SDSectionHeader(title: "结果文件")
             }
+            .listRowBackground(accent.card)
 
             Section {
                 Button(role: .destructive) {
@@ -476,10 +479,11 @@ struct RecordDetailView: View {
                     showingDeleteConfirm = true
                 } label: {
                     Label("删除这条记录", systemImage: "trash")
-                        .foregroundStyle(SDTheme.danger)
+                        .foregroundStyle(accent.danger)
                 }
                 .disabled(session.deleteDisabled)
             }
+            .listRowBackground(accent.card)
         }
         .listStyle(.insetGrouped)
         .frame(maxWidth: compactHeight ? 640 : .infinity)
@@ -495,7 +499,7 @@ struct RecordDetailView: View {
             value: verifiedOutputURL != nil
         )
         .scrollContentBackground(.hidden)
-        .background(SDTheme.paper.ignoresSafeArea())
+        .background(accent.paper.ignoresSafeArea())
         .navigationTitle("记录详情")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(

@@ -196,10 +196,10 @@ struct RootView: View {
                             }
                         } label: {
                             Label(item.rawValue, systemImage: item.icon)
-                                .foregroundStyle(section == item ? accent.text : SDTheme.ink)
+                                .foregroundStyle(section == item ? accent.text : accent.ink)
                         }
                         .listRowBackground(
-                            section == item ? accent.selectedFill : SDTheme.card
+                            section == item ? accent.selectedFill : accent.card
                         )
                         .animation(
                             SDMotion.animation(reduceMotion: reduceMotion),
@@ -211,7 +211,7 @@ struct RootView: View {
                     VStack(alignment: .leading, spacing: SDTheme.Space.tight) {
                         Text("存档解密")
                             .font(SDTheme.serifHeadline(24))
-                            .foregroundStyle(SDTheme.ink)
+                            .foregroundStyle(accent.ink)
                             .textCase(nil)
                         KeyTeethLine()
                             .stroke(
@@ -227,7 +227,7 @@ struct RootView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(SDTheme.paper.ignoresSafeArea())
+            .background(accent.paper.ignoresSafeArea())
             .navigationTitle("")
             .toolbar(.hidden, for: .navigationBar)
         } content: {
@@ -280,9 +280,9 @@ struct RootView: View {
                 Label("选择一条记录", systemImage: "clock.arrow.circlepath")
             } description: {
                 Text("在左侧列表点一条记录，这里显示转换详情与结果文件。")
-                    .foregroundStyle(SDTheme.muted)
+                    .foregroundStyle(accent.muted)
             }
-            .background(SDTheme.paper.ignoresSafeArea())
+            .background(accent.paper.ignoresSafeArea())
         }
     }
 
