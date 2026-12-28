@@ -224,15 +224,21 @@ private struct HistoryList: View {
     private func row(_ record: DecryptRecord) -> some View {
         if showsDetailLinks, let zoomNamespace {
             NavigationLink {
-                RecordDetailView(
-                    record: record, session: session, zoomTransition: true
-                )
                 // 减少动态时降级系统默认转场，不做 zoom 缩放
-                .navigationTransition(
-                    reduceMotion
-                        ? .automatic
-                        : .zoom(sourceID: record.id, in: zoomNamespace)
-                )
+                // （三元两分支转场类型不同，必须分开写）
+                if reduceMotion {
+                    RecordDetailView(
+                        record: record, session: session, zoomTransition: true
+                    )
+                    .navigationTransition(.automatic)
+                } else {
+                    RecordDetailView(
+                        record: record, session: session, zoomTransition: true
+                    )
+                    .navigationTransition(
+                        .zoom(sourceID: record.id, in: zoomNamespace)
+                    )
+                }
             } label: {
                 rowLabel(record)
             }
