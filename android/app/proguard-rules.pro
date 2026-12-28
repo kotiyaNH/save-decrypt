@@ -6,5 +6,5 @@
 # glasmio-icons 已在 gradle 排除（SF 字形约 71MB+版权）；GlassSurface
 # 字节码引用 SfSymbolKt，由同签名空桩 SfSymbolStub.kt 补齐。
 -dontwarn io.github.neoruaa.glasmio.icons.**
--keep class io.github.neoruaa.glasmio.icons.SfSymbolStubKt { *; }
+-keep class io.github.neoruaa.glasmio.icons.SfSymbolKt { *; }
 -keep class io.github.neoruaa.glasmio.icons.** { *; }
