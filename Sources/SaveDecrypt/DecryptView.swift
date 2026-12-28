@@ -29,22 +29,30 @@ struct DecryptView: View {
                         .entrance(appeared, delay: 0.16, reduceMotion: reduceMotion)
                     if session.picked != nil {
                         IntegrityModule(session: session)
-                            .transition(.opacity)
+                            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                     }
                     if session.queue.count > 1 {
                         QueueModule(session: session)
-                            .transition(.opacity)
+                            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                     }
                     if session.picked != nil {
                         OptionsModule(session: session, options: options)
-                            .transition(.opacity)
+                            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                     }
                     FooterNote()
                         .entrance(appeared, delay: 0.32, reduceMotion: reduceMotion)
                 }
                 .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 0.3),
+                    SDMotion.animation(reduceMotion: reduceMotion),
                     value: session.picked != nil
+                )
+                .animation(
+                    SDMotion.animation(reduceMotion: reduceMotion),
+                    value: session.queue.count
+                )
+                .animation(
+                    SDMotion.animation(reduceMotion: reduceMotion),
+                    value: session.mode
                 )
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
@@ -66,7 +74,7 @@ struct DecryptView: View {
                 if reduceMotion {
                     appeared = true
                 } else {
-                    withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                    withAnimation(SDMotion.entrance) {
                         appeared = true
                     }
                 }
@@ -80,6 +88,7 @@ struct DecryptView: View {
 
 /// iPad 三栏的中栏：模式、选文件与批量队列（点行选中）。
 struct DecryptQueueColumn: View {
+    @Environment(\.sdAccent) private var accent
     @ObservedObject private var session: DecryptSession
 
     init(session: DecryptSession) {
@@ -99,7 +108,7 @@ struct DecryptQueueColumn: View {
                 }
                 .buttonStyle(.glass)
                 .controlSize(.large)
-                .tint(SDTheme.orangeText)
+                .tint(accent.text)
                 .disabled(session.pickDisabled)
                 .accessibilityLabel("选择存档文件")
 
@@ -161,17 +170,21 @@ struct DecryptDetailColumn: View {
                     .entrance(appeared, delay: 0.16, reduceMotion: reduceMotion)
                 if session.picked != nil {
                     IntegrityModule(session: session)
-                        .transition(.opacity)
+                        .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                 }
                 if session.picked != nil {
                     OptionsModule(session: session, options: options)
-                        .transition(.opacity)
+                        .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                 }
                 FooterNote()
             }
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: 0.3),
+                SDMotion.animation(reduceMotion: reduceMotion),
                 value: session.picked != nil
+            )
+            .animation(
+                SDMotion.animation(reduceMotion: reduceMotion),
+                value: session.mode
             )
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -193,7 +206,7 @@ struct DecryptDetailColumn: View {
             if reduceMotion {
                 appeared = true
             } else {
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.85)) {
+                withAnimation(SDMotion.entrance) {
                     appeared = true
                 }
             }
@@ -271,6 +284,8 @@ private struct DecryptPresentation: ViewModifier {
 // MARK: - 头部与模式
 
 private struct DecryptHeader: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
 
     var body: some View {
@@ -280,9 +295,14 @@ private struct DecryptHeader: View {
                     Text("网易 MINECRAFT")
                         .font(.caption.weight(.semibold))
                         .tracking(4)
-                        .foregroundStyle(SDTheme.orangeText)
+                        .foregroundStyle(accent.text)
                     Text(session.mode.rawValue)
                         .font(SDTheme.serifTitle(44))
+                        .contentTransition(.opacity)
+                        .animation(
+                            SDMotion.animation(reduceMotion: reduceMotion),
+                            value: session.mode
+                        )
                         .foregroundStyle(SDTheme.ink)
                         .accessibilityIdentifier("homeRoot")
                     Text(session.mode == .decrypt
@@ -298,7 +318,7 @@ private struct DecryptHeader: View {
                 } label: {
                     Image(systemName: "folder.badge.plus")
                         .font(.title3)
-                        .foregroundStyle(SDTheme.orangeText)
+                        .foregroundStyle(accent.text)
                         .frame(width: 48, height: 48)
                         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -308,7 +328,7 @@ private struct DecryptHeader: View {
             }
             KeyTeethLine()
                 .stroke(
-                    SDTheme.orange,
+                    accent.line,
                     style: StrokeStyle(lineWidth: 4, lineCap: .butt, lineJoin: .miter)
                 )
                 .frame(height: 28)
@@ -318,6 +338,7 @@ private struct DecryptHeader: View {
 }
 
 private struct ModePicker: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
 
     var body: some View {
@@ -327,6 +348,9 @@ private struct ModePicker: View {
             }
         }
         .pickerStyle(.segmented)
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion), value: session.mode
+        )
         .disabled(session.modePickerDisabled)
         .accessibilityLabel("处理模式")
     }
@@ -335,6 +359,8 @@ private struct ModePicker: View {
 // MARK: - 状态模块
 
 private struct StatusModule: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
 
     var body: some View {
@@ -345,7 +371,7 @@ private struct StatusModule: View {
                     .monospacedDigit()
                     .foregroundStyle(SDTheme.ink)
                     .contentTransition(.numericText())
-                    .animation(.snappy, value: session.progress)
+                    .animation(SDMotion.animation(reduceMotion: reduceMotion), value: session.progress)
                     .accessibilityLabel("进度百分之\(Int(session.progress * 100))")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.statusTitle)
@@ -354,7 +380,7 @@ private struct StatusModule: View {
                         .lineLimit(2)
                     Text(session.ringCaption)
                         .font(.caption)
-                        .foregroundStyle(SDTheme.orangeText)
+                        .foregroundStyle(accent.text)
                 }
                 Spacer(minLength: 0)
             }
@@ -363,10 +389,11 @@ private struct StatusModule: View {
                 .foregroundStyle(SDTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.25), value: session.statusDetail)
+                .animation(SDMotion.animation(reduceMotion: reduceMotion), value: session.statusDetail)
             if session.isRunning {
                 ProgressView(value: session.progress)
-                    .tint(SDTheme.orange)
+                    .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+                    .tint(accent.line)
                     .accessibilityLabel("处理进度")
             }
             Divider().overlay(SDTheme.line)
@@ -407,6 +434,8 @@ private struct StatusModule: View {
 // MARK: - 存档内容模块
 
 private struct ContentModule: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
     @State private var keyCopied = false
 
@@ -415,10 +444,20 @@ private struct ContentModule: View {
             ModuleTitle(title: "存档内容", trailing: session.picked?.name)
             if session.picked == nil {
                 pickArea
+                    .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
             } else {
                 contentRows
+                    .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
             }
         }
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.picked != nil
+        )
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.scan?.keyText
+        )
         .sdCard()
     }
 
@@ -429,7 +468,7 @@ private struct ContentModule: View {
             VStack(spacing: SDTheme.Space.tight) {
                 LockArcMark()
                     .stroke(
-                        SDTheme.orange,
+                        accent.line,
                         style: StrokeStyle(lineWidth: 4, lineCap: .butt, lineJoin: .miter)
                     )
                     .frame(width: 52, height: 52)
@@ -449,7 +488,7 @@ private struct ContentModule: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(
-                        SDTheme.orange.opacity(0.55),
+                        accent.line.opacity(0.55),
                         style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
                     )
             )
@@ -526,7 +565,7 @@ private struct ContentModule: View {
     private var dbChipColor: Color {
         switch session.selectedItem?.status {
         case .done: return SDTheme.success
-        case .running: return SDTheme.orangeText
+        case .running: return accent.text
         case .failed: return SDTheme.danger
         case .blocked: return SDTheme.warning
         case .waiting:
@@ -542,7 +581,7 @@ private struct ContentModule: View {
     private func keyRow(_ keyText: String) -> some View {
         HStack(spacing: SDTheme.Space.group) {
             Image(systemName: "key")
-                .foregroundStyle(SDTheme.orangeText)
+                .foregroundStyle(accent.text)
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -559,13 +598,22 @@ private struct ContentModule: View {
             Spacer(minLength: 0)
             Button {
                 UIPasteboard.general.string = keyText
-                keyCopied = true
+                withSDSpring(reduceMotion: reduceMotion) { keyCopied = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-                    keyCopied = false
+                    Task { @MainActor in
+                        withSDSpring(reduceMotion: reduceMotion) {
+                            keyCopied = false
+                        }
+                    }
                 }
             } label: {
                 Image(systemName: keyCopied ? "checkmark" : "doc.on.doc")
-                    .foregroundStyle(SDTheme.orangeText)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(
+                        SDMotion.animation(reduceMotion: reduceMotion),
+                        value: keyCopied
+                    )
+                    .foregroundStyle(accent.text)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -575,7 +623,7 @@ private struct ContentModule: View {
                 session.shareKey(keyText)
             } label: {
                 Image(systemName: "square.and.arrow.up")
-                    .foregroundStyle(SDTheme.orangeText)
+                    .foregroundStyle(accent.text)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -589,6 +637,7 @@ private struct ContentModule: View {
 // MARK: - 损坏检测模块
 
 private struct IntegrityModule: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
 
     private func conclusionColor(
@@ -646,8 +695,14 @@ private struct IntegrityModule: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider().overlay(SDTheme.line)
-                ForEach(report.items) { item in
+                ForEach(Array(report.items.enumerated()), id: \.element.id) { index, item in
                     integrityItemRow(item)
+                        .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+                        .animation(
+                            SDMotion.animation(reduceMotion: reduceMotion)
+                                .delay(reduceMotion ? 0 : Double(index) * 0.04),
+                            value: report.items.count
+                        )
                 }
                 if session.queue.count > 1 {
                     Divider().overlay(SDTheme.line)
@@ -656,7 +711,9 @@ private struct IntegrityModule: View {
                         .foregroundStyle(SDTheme.muted)
                     ForEach(session.queue) { item in
                         Button {
-                            session.select(item)
+                            withSDSpring(reduceMotion: reduceMotion) {
+                                session.select(item)
+                            }
                         } label: {
                             HStack(spacing: SDTheme.Space.tight) {
                                 Text(item.file.name)
@@ -779,14 +836,26 @@ private struct QueueModule: View {
 
 /// 队列行：整行点按选中（详情随选中项），右侧移除。
 private struct QueueRows: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
 
     var body: some View {
         VStack(spacing: SDTheme.Space.tight) {
-            ForEach(session.queue) { item in
+            ForEach(Array(session.queue.enumerated()), id: \.element.id) { index, item in
                 queueRow(item)
+                    .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+                    .animation(
+                        SDMotion.animation(reduceMotion: reduceMotion)
+                            .delay(reduceMotion ? 0 : Double(index) * 0.04),
+                        value: session.queue.count
+                    )
             }
         }
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.selectedItem?.id
+        )
     }
 
     private func queueRow(_ item: DecryptSession.QueueItem) -> some View {
@@ -828,18 +897,18 @@ private struct QueueRows: View {
         .padding(.horizontal, SDTheme.Space.group)
         .padding(.vertical, SDTheme.Space.tight)
         .background(
-            selected ? SDTheme.selectedFill : SDTheme.card,
+            selected ? accent.selectedFill : SDTheme.card,
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(
-                    selected ? SDTheme.orange : SDTheme.line,
+                    selected ? accent.line : SDTheme.line,
                     lineWidth: selected ? 1.5 : 1
                 )
         )
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onTapGesture { session.select(item) }
+        .onTapGesture { withSDSpring(reduceMotion: reduceMotion) { session.select(item) } }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint("点按选中，详情显示这个文件")
@@ -859,7 +928,7 @@ private struct QueueRows: View {
         case .done: return SDTheme.success
         case .failed: return SDTheme.danger
         case .blocked: return SDTheme.warning
-        case .running: return SDTheme.orangeText
+        case .running: return accent.text
         case .waiting: return SDTheme.muted
         }
     }
@@ -868,6 +937,8 @@ private struct QueueRows: View {
 // MARK: - 选项模块
 
 private struct OptionsModule: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
     @ObservedObject var options: OptionsStore
     @FocusState private var keyFieldFocused: Bool
@@ -917,7 +988,14 @@ private struct OptionsModule: View {
             }
             .frame(minHeight: 44)
         }
-        .tint(SDTheme.orange)
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion), value: session.mode
+        )
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.customKeyInvalid
+        )
+        .tint(accent.line)
         .sdCard()
         .disabled(session.optionsDisabled)
         .toolbar {
@@ -932,6 +1010,7 @@ private struct OptionsModule: View {
 // MARK: - 底部主操作与页脚
 
 private struct ActionBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
 
     var body: some View {
@@ -948,6 +1027,10 @@ private struct ActionBar: View {
                 : (session.mainActionIsExport
                     ? session.exportDisabled
                     : session.startDisabled)
+        )
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.mainActionTitle
         )
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)

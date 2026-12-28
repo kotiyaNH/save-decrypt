@@ -8,6 +8,7 @@ import UserNotifications
 final class SettingsSession: ObservableObject {
     enum Category: String, CaseIterable, Identifiable {
         case defaults = "默认选项"
+        case appearance = "外观"
         case storage = "存储管理"
         case update = "检查更新"
         case links = "友情链接"
@@ -16,6 +17,7 @@ final class SettingsSession: ObservableObject {
         var icon: String {
             switch self {
             case .defaults: return "slider.horizontal.3"
+            case .appearance: return "paintpalette"
             case .storage: return "internaldrive"
             case .update: return "arrow.down.circle"
             case .links: return "link"
@@ -621,24 +623,37 @@ final class SettingsSession: ObservableObject {
 // MARK: - 手机单栏
 
 struct SettingsView: View {
+    @Environment(\.sdAccent) private var accent
     @ObservedObject private var session: SettingsSession
     @ObservedObject private var options: OptionsStore
+    @Binding private var appearancePreset: String
+    @Binding private var appearanceCustomHex: Int
     @Environment(\.scenePhase) private var scenePhase
 
-    init(session: SettingsSession) {
+    init(
+        session: SettingsSession,
+        appearancePreset: Binding<String>,
+        appearanceCustomHex: Binding<Int>
+    ) {
         _session = ObservedObject(wrappedValue: session)
         _options = ObservedObject(wrappedValue: session.options)
+        _appearancePreset = appearancePreset
+        _appearanceCustomHex = appearanceCustomHex
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 SettingsHeader(session: session)
-                SettingsSections(session: session, options: options, category: nil)
+                SettingsSections(
+                    session: session, options: options, category: nil,
+                    appearancePreset: $appearancePreset,
+                    appearanceCustomHex: $appearanceCustomHex
+                )
             }
             .scrollContentBackground(.hidden)
             .background(SDTheme.paper.ignoresSafeArea())
-            .tint(SDTheme.orange)
+            .tint(accent.line)
             .navigationTitle("设置")
             .modifier(SettingsPresentation(session: session))
             .onAppear { session.pageAppeared() }
@@ -653,6 +668,8 @@ struct SettingsView: View {
 // MARK: - iPad 中栏：分类
 
 struct SettingsCategoryColumn: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var session: SettingsSession
 
     init(session: SettingsSession) {
@@ -663,13 +680,23 @@ struct SettingsCategoryColumn: View {
         List {
             ForEach(SettingsSession.Category.allCases) { category in
                 Button {
-                    session.selectedCategory = category
+                    withSDSpring(reduceMotion: reduceMotion) {
+                        session.selectedCategory = category
+                    }
                 } label: {
                     Label(category.rawValue, systemImage: category.icon)
                         .foregroundStyle(
-                            session.selectedCategory == category ? SDTheme.orange : SDTheme.ink
+                            session.selectedCategory == category ? accent.line : SDTheme.ink
                         )
                 }
+                .listRowBackground(
+                    session.selectedCategory == category
+                        ? accent.selectedFill : SDTheme.card
+                )
+                .animation(
+                    SDMotion.animation(reduceMotion: reduceMotion),
+                    value: session.selectedCategory
+                )
             }
         }
         .scrollContentBackground(.hidden)
@@ -682,13 +709,23 @@ struct SettingsCategoryColumn: View {
 // MARK: - iPad 右栏：分类详情
 
 struct SettingsDetailColumn: View {
+    @Environment(\.sdAccent) private var accent
     @ObservedObject private var session: SettingsSession
     @ObservedObject private var options: OptionsStore
+    @Binding private var appearancePreset: String
+    @Binding private var appearanceCustomHex: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
-    init(session: SettingsSession) {
+    init(
+        session: SettingsSession,
+        appearancePreset: Binding<String>,
+        appearanceCustomHex: Binding<Int>
+    ) {
         _session = ObservedObject(wrappedValue: session)
         _options = ObservedObject(wrappedValue: session.options)
+        _appearancePreset = appearancePreset
+        _appearanceCustomHex = appearanceCustomHex
     }
 
     var body: some View {
@@ -696,12 +733,20 @@ struct SettingsDetailColumn: View {
             SettingsHeader(session: session)
             SettingsSections(
                 session: session, options: options,
-                category: session.selectedCategory
+                category: session.selectedCategory,
+                appearancePreset: $appearancePreset,
+                appearanceCustomHex: $appearanceCustomHex
             )
         }
         .scrollContentBackground(.hidden)
         .background(SDTheme.paper.ignoresSafeArea())
-        .tint(SDTheme.orange)
+        .tint(accent.line)
+        .id(session.selectedCategory)
+        .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.selectedCategory
+        )
         .navigationTitle(session.selectedCategory.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(SettingsPresentation(session: session))
@@ -754,6 +799,7 @@ private struct SettingsPresentation: ViewModifier {
 // MARK: - 头部与各节
 
 private struct SettingsHeader: View {
+    @Environment(\.sdAccent) private var accent
     @ObservedObject var session: SettingsSession
 
     var body: some View {
@@ -761,7 +807,7 @@ private struct SettingsHeader: View {
             HStack(spacing: SDTheme.Space.card) {
                 LockArcMark()
                     .stroke(
-                        SDTheme.orange,
+                        accent.line,
                         style: StrokeStyle(lineWidth: 4, lineCap: .butt, lineJoin: .miter)
                     )
                     .frame(width: 48, height: 48)
@@ -788,8 +834,12 @@ private struct SettingsHeader: View {
 }
 
 private struct SettingsSections: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: SettingsSession
     @ObservedObject var options: OptionsStore
+    @Binding var appearancePreset: String
+    @Binding var appearanceCustomHex: Int
     /// nil = 手机全节；非 nil = iPad 只显该分类
     let category: SettingsSession.Category?
 
@@ -812,9 +862,75 @@ private struct SettingsSections: View {
                     session.rewatchRequested = true
                 } label: {
                     Label("重看引导", systemImage: "play.rectangle")
-                        .foregroundStyle(SDTheme.orangeText)
+                        .foregroundStyle(accent.text)
                 }
                 .accessibilityHint("重新播放首次打开时的三页引导")
+            }
+        }
+
+        if category == nil || category == .appearance {
+            Section("外观") {
+                ForEach(AppearancePreset.allCases.filter { $0 != .custom }) { preset in
+                    Button {
+                        withSDSpring(reduceMotion: reduceMotion) {
+                            appearancePreset = preset.rawValue
+                        }
+                    } label: {
+                        HStack(spacing: SDTheme.Space.group) {
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(preset.palette?.line ?? accent.line)
+                                .frame(width: 28, height: 28)
+                                .scaleEffect(
+                                    !reduceMotion
+                                        && appearancePreset == preset.rawValue
+                                        ? 1.12 : 1
+                                )
+                                .accessibilityHidden(true)
+                            Text(preset.displayName)
+                                .foregroundStyle(SDTheme.ink)
+                            Spacer(minLength: 0)
+                            if appearancePreset == preset.rawValue {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(accent.text)
+                                    .transition(SDMotion.markTransition(reduceMotion: reduceMotion))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(
+                        appearancePreset == preset.rawValue
+                            ? "\(preset.displayName)，已选中" : preset.displayName
+                    )
+                }
+                ColorPicker(
+                    selection: customColorBinding, supportsOpacity: false
+                ) {
+                    HStack(spacing: SDTheme.Space.group) {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color(hexRGB: appearanceCustomHex))
+                            .frame(width: 28, height: 28)
+                            .accessibilityHidden(true)
+                        Text("自定义颜色")
+                            .foregroundStyle(SDTheme.ink)
+                        Spacer(minLength: 0)
+                        if appearancePreset == AppearancePreset.custom.rawValue {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(accent.text)
+                                .transition(SDMotion.markTransition(reduceMotion: reduceMotion))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                }
+                Text("换的是钥匙齿线、选中状态和按钮的颜色，深色模式自动配一档亮色文字。选完马上生效，重启也保留。")
+                    .font(.footnote)
+                    .foregroundStyle(SDTheme.muted)
+                    .animation(
+                        SDMotion.animation(reduceMotion: reduceMotion),
+                        value: appearancePreset
+                    )
             }
         }
 
@@ -831,6 +947,10 @@ private struct SettingsSections: View {
                     )
                 }
                 .disabled(session.isCleaning || session.isRefreshingCleanup)
+                .animation(
+                    SDMotion.animation(reduceMotion: reduceMotion),
+                    value: session.isCleaning
+                )
                 // 确认框锚在清理按钮上，iPad 上弹出位置跟随按钮
                 .confirmationDialog(
                     "清理全部结果文件？",
@@ -899,13 +1019,24 @@ private struct SettingsSections: View {
         }
     }
 
+    /// 自定义取色：拖动即时生效，自动切到「自定义」并存色值。
+    private var customColorBinding: Binding<Color> {
+        Binding(
+            get: { Color(hexRGB: appearanceCustomHex) },
+            set: { newColor in
+                appearanceCustomHex = newColor.hexRGB
+                appearancePreset = AppearancePreset.custom.rawValue
+            }
+        )
+    }
+
     private func linkRow(
         title: String, subtitle: String, systemImage: String, url: String
     ) -> some View {
         Link(destination: URL(string: url) ?? URL(string: "https://kotiya.kz.ci")!) {
             HStack(spacing: SDTheme.Space.group) {
                 Image(systemName: systemImage)
-                    .foregroundStyle(SDTheme.orangeText)
+                    .foregroundStyle(accent.text)
                     .frame(width: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

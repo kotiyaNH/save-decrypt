@@ -1,11 +1,20 @@
 package ci.kz.kotiya.savedecrypt
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,12 +23,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,55 +61,85 @@ internal val SdTabs = listOf(
     "设置" to SdIcon.SLIDERS,
 )
 
-/** 手机玻璃底栏：只占自身高度，不吞顶部触摸。 */
+/** 手机玻璃底栏：悬浮胶囊，选中底块弹簧滑动，只占自身高度不吞触摸。 */
 @Composable
 internal fun PhoneBottomNav(
     pal: SdPalette,
     tab: Int,
     onTabChange: (Int) -> Unit,
 ) {
+    val reduced = rememberReducedMotion()
     GlassSurface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .shadow(12.dp, MochiCapsule),
         shape = MochiCapsule,
         emphasis = GlassEmphasis.Regular,
     ) {
-        Row(
+        BoxWithConstraints(
             Modifier.fillMaxWidth().padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val haptics = LocalHapticFeedback.current
-            SdTabs.forEachIndexed { i, (label, icon) ->
-                val sel = i == tab
-                val tabBg by animateColorAsState(
-                    if (sel) pal.selBg else Color.Transparent, label = "tabBg",
-                )
-                Row(
-                    Modifier.weight(1f).heightIn(min = 52.dp)
-                        .clip(MochiCapsule).background(tabBg)
-                        .semantics {
-                            selected = sel
-                            contentDescription = label
-                        }
-                        .clickable(role = Role.Tab) {
-                            onTabChange(i)
-                            haptics.performHapticFeedback(
-                                HapticFeedbackType.TextHandleMove
-                            )
-                        },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SdGlyph(
-                        icon,
+            val density = LocalDensity.current
+            val cellW = (maxWidth - 8.dp) / SdTabs.size
+            val pillX by androidx.compose.animation.core.animateIntOffsetAsState(
+                targetValue = IntOffset(
+                    with(density) { (cellW * tab + 4.dp * tab).roundToPx() }, 0,
+                ),
+                animationSpec = sdSpringOffset(reduced),
+                label = "tabPill",
+            )
+            // 选中底块：弹簧滑到当前页，不硬切
+            Box(
+                Modifier.offset { pillX }
+                    .width(cellW).heightIn(min = 56.dp)
+                    .clip(MochiCapsule).background(pal.selBg)
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val haptics = LocalHapticFeedback.current
+                SdTabs.forEachIndexed { i, (label, icon) ->
+                    val sel = i == tab
+                    val iconScale by animateFloatAsState(
+                        if (sel) 1.12f else 1f,
+                        sdSpringFloat(reduced), label = "tabIcon",
+                    )
+                    val fg by animateColorAsState(
                         if (sel) pal.accentText else pal.muted,
-                        Modifier.size(20.dp),
+                        sdSpringColor(reduced), label = "tabFg",
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        label, fontSize = 14.sp,
-                        color = if (sel) pal.accentText else pal.text,
-                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                    )
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 56.dp)
+                            .clip(MochiCapsule)
+                            .semantics {
+                                selected = sel
+                                contentDescription = label
+                            }
+                            .clickable(role = Role.Tab) {
+                                onTabChange(i)
+                                haptics.performHapticFeedback(
+                                    HapticFeedbackType.TextHandleMove
+                                )
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SdGlyph(
+                            icon, fg,
+                            Modifier.size(20.dp).graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            label, fontSize = 14.sp,
+                            color = if (sel) pal.accentText else pal.text,
+                            fontWeight = if (sel) FontWeight.Bold
+                            else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -129,8 +173,14 @@ internal fun TabletRail(
         Spacer(Modifier.height(20.dp))
         SdTabs.forEachIndexed { index, (label, icon) ->
             val active = tab == index
+            val reduced = rememberReducedMotion()
             val bg by animateColorAsState(
-                if (active) pal.selBg else Color.Transparent, label = "railBg",
+                if (active) pal.selBg else Color.Transparent,
+                sdSpringColor(reduced), label = "railBg",
+            )
+            val iconScale by animateFloatAsState(
+                if (active) 1.1f else 1f, sdSpringFloat(reduced),
+                label = "railIcon",
             )
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 52.dp)
@@ -145,7 +195,10 @@ internal fun TabletRail(
             ) {
                 SdGlyph(
                     icon, if (active) pal.accentText else pal.muted,
-                    Modifier.size(22.dp),
+                    Modifier.size(22.dp).graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    },
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
@@ -163,6 +216,7 @@ internal fun TabletRail(
 
 /** 状态行：就绪/忙碌 · 队列计数 · 选中项检测结论，文案按真实队列推导。 */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun StatusLine(
     pal: SdPalette,
     queue: List<QueueItem>,
@@ -211,28 +265,35 @@ internal fun StatusLine(
         report.verdict == SaveDecryptEngine.Verdict.OLD_ENCRYPTED -> pal.warnText
         else -> pal.danger
     }
-    Row(
+    // 大字体下三段状态文案自动换行，不截断（FlowRow）
+    FlowRow(
         Modifier.fillMaxWidth()
             .semantics {
                 contentDescription = "$stateText，$queueText，$integrityText"
             }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(
-            stateText, color = pal.text, fontSize = 13.sp,
-            fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.2f),
-        )
+        AnimatedContent(
+            targetState = stateText,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+            label = "statusText",
+        ) { text ->
+            Text(
+                text, color = pal.text, fontSize = 13.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             queueText, color = pal.muted, fontSize = 12.sp, maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp),
         )
         Text(
             integrityText, color = integrityColor, fontSize = 12.sp,
             fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

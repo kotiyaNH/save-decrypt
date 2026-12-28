@@ -38,7 +38,18 @@ struct RootView: View {
     /// 免得把模态面板顶掉，等面板关闭广播到了再切。
     @State private var deferredExternalOpen = false
     @AppStorage("onboarding.seen.v1") private var seenOnboarding = false
+    /// 外观颜色：预设名 + 自定义色（0xRRGGBB），重启保留
+    @AppStorage("appearance.preset") private var appearancePreset =
+        AppearancePreset.terracotta.rawValue
+    @AppStorage("appearance.customHex") private var appearanceCustomHex = 0xD97757
+
+    private var accent: AccentPalette {
+        AppearancePreset.resolve(
+            presetRaw: appearancePreset, customHex: appearanceCustomHex
+        )
+    }
     @State private var showingOnboarding: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
 
@@ -69,18 +80,31 @@ struct RootView: View {
             }
         }
         .environmentObject(store)
-        .tint(SDTheme.orangeText)
+        .environment(\.sdAccent, accent)
+        .tint(accent.text)
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: appearancePreset
+        )
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: appearanceCustomHex
+        )
         .fullScreenCover(isPresented: $showingOnboarding) {
             OnboardingView {
                 seenOnboarding = true
-                showingOnboarding = false
+                withSDSpring(reduceMotion: reduceMotion) {
+                    showingOnboarding = false
+                }
             }
             .interactiveDismissDisabled(true)
         }
         .onChange(of: settingsSession.rewatchRequested) { _, requested in
             if requested {
                 settingsSession.rewatchRequested = false
-                showingOnboarding = true
+                withSDSpring(reduceMotion: reduceMotion) {
+                    showingOnboarding = true
+                }
             }
         }
         .onOpenURL { url in
@@ -127,18 +151,27 @@ struct RootView: View {
     private var tabShell: some View {
         TabView(selection: $section) {
             DecryptView(session: decryptSession)
+                .sdTabTransition(
+                    isActive: section == .decrypt, reduceMotion: reduceMotion
+                )
                 .tabItem {
                     Label(AppSection.decrypt.rawValue, systemImage: AppSection.decrypt.icon)
                         .accessibilityIdentifier(AppSection.decrypt.identifier)
                 }
                 .tag(AppSection.decrypt)
             HistoryView(session: historySession)
+                .sdTabTransition(
+                    isActive: section == .history, reduceMotion: reduceMotion
+                )
                 .tabItem {
                     Label(AppSection.history.rawValue, systemImage: AppSection.history.icon)
                         .accessibilityIdentifier(AppSection.history.identifier)
                 }
                 .tag(AppSection.history)
-            SettingsView(session: settingsSession)
+            SettingsView(session: settingsSession, appearancePreset: $appearancePreset, appearanceCustomHex: $appearanceCustomHex)
+                .sdTabTransition(
+                    isActive: section == .settings, reduceMotion: reduceMotion
+                )
                 .tabItem {
                     Label(AppSection.settings.rawValue, systemImage: AppSection.settings.icon)
                         .accessibilityIdentifier(AppSection.settings.identifier)
@@ -155,11 +188,20 @@ struct RootView: View {
                 Section {
                     ForEach(AppSection.allCases) { item in
                         Button {
-                            section = item
+                            withSDSpring(reduceMotion: reduceMotion) {
+                                section = item
+                            }
                         } label: {
                             Label(item.rawValue, systemImage: item.icon)
-                                .foregroundStyle(section == item ? SDTheme.orange : SDTheme.ink)
+                                .foregroundStyle(section == item ? accent.line : SDTheme.ink)
                         }
+                        .listRowBackground(
+                            section == item ? accent.selectedFill : SDTheme.card
+                        )
+                        .animation(
+                            SDMotion.animation(reduceMotion: reduceMotion),
+                            value: section
+                        )
                         .accessibilityIdentifier(item.identifier)
                     }
                 } header: {
@@ -170,7 +212,7 @@ struct RootView: View {
                             .textCase(nil)
                         KeyTeethLine()
                             .stroke(
-                                SDTheme.orange,
+                                accent.line,
                                 style: StrokeStyle(
                                     lineWidth: 4, lineCap: .butt, lineJoin: .miter
                                 )
@@ -186,6 +228,7 @@ struct RootView: View {
             .navigationTitle("")
             .toolbar(.hidden, for: .navigationBar)
         } content: {
+            Group {
             switch section {
             case .decrypt:
                 DecryptQueueColumn(session: decryptSession)
@@ -194,15 +237,28 @@ struct RootView: View {
             case .settings:
                 SettingsCategoryColumn(session: settingsSession)
             }
+            }
+            .id(section)
+            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+            .animation(
+                SDMotion.animation(reduceMotion: reduceMotion), value: section
+            )
         } detail: {
+            Group {
             switch section {
             case .decrypt:
                 DecryptDetailColumn(session: decryptSession)
             case .history:
                 historyDetail
             case .settings:
-                SettingsDetailColumn(session: settingsSession)
+                SettingsDetailColumn(session: settingsSession, appearancePreset: $appearancePreset, appearanceCustomHex: $appearanceCustomHex)
             }
+            }
+            .id(section)
+            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+            .animation(
+                SDMotion.animation(reduceMotion: reduceMotion), value: section
+            )
         }
         .navigationSplitViewStyle(.balanced)
     }

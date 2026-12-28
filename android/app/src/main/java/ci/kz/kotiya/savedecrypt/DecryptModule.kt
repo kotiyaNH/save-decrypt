@@ -5,13 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -144,21 +144,19 @@ internal fun DecryptPane(
                     )
                 }
             }
-            if (selected != null) {
-                item {
-                    Box(Modifier.sdRise(4)) {
+            item {
+                SdExpand(visible = selected != null) {
+                    if (selected != null) {
                         IntegrityModule(pal, selected, autoIntegrityCheck, cb)
                     }
                 }
             }
-            if (showQueue && queue.isNotEmpty()) {
-                item {
-                    Box(Modifier.sdRise(5)) {
-                        QueueModule(
-                            pal, queue, selected, encryptMode, processing,
-                            removeEnabled = !scanning && !cleaning, cb,
-                        )
-                    }
+            item {
+                SdExpand(visible = showQueue && queue.isNotEmpty()) {
+                    QueueModule(
+                        pal, queue, selected, encryptMode, processing,
+                        removeEnabled = !scanning && !cleaning, cb,
+                    )
                 }
             }
             item {
@@ -189,19 +187,23 @@ internal fun DecryptPane(
                 enabled = canStart, modifier = Modifier.fillMaxWidth(),
             ) { cb.onStart() }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SdGlyph(SdIcon.SHIELD, pal.muted, Modifier.size(16.dp))
+        BoxWithConstraints {
+            if (maxHeight >= 560.dp) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SdGlyph(SdIcon.SHIELD, pal.muted, Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
             Text("本地离线处理", color = pal.muted, fontSize = 13.sp)
             Spacer(Modifier.width(16.dp))
             SdGlyph(SdIcon.LOCK, pal.muted, Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp))
-            Text("不上传服务器", color = pal.muted, fontSize = 13.sp)
+                    Text("不上传服务器", color = pal.muted, fontSize = 13.sp)
+                }
+            }
         }
     }
 }
@@ -233,12 +235,12 @@ private fun DecryptHeader(
             )
             Text(
                 "存档解密 · 支持 .zip / .mcworld",
-                color = pal.muted, fontSize = 13.sp, maxLines = 1,
+                color = pal.muted, fontSize = 13.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        AppIconImage(48.dp, Modifier.size(48.dp))
-        Spacer(Modifier.width(12.dp))
+        AppIconImage(44.dp, Modifier.size(44.dp))
+        Spacer(Modifier.width(8.dp))
         Box(
             Modifier.size(52.dp).clip(MochiCapsule)
                 .background(pal.selBg)
@@ -285,7 +287,7 @@ private fun StatusModule(
     val reduced = rememberReducedMotion()
     val animated by animateFloatAsState(
         displayProgress,
-        tween(if (reduced) 0 else 500),
+        sdSpringFloat(reduced),
         label = "progress",
     )
     val allBlocked = queue.isNotEmpty() && waiting > 0 &&
@@ -335,7 +337,7 @@ private fun StatusModule(
             Column {
                 Text(
                     "${(animated.coerceIn(0f, 1f) * 100).toInt()}%",
-                    color = pal.text, fontSize = 32.sp,
+                    color = pal.text, fontSize = 28.sp,
                     fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics {
                         contentDescription = "$caption ${(animated * 100).toInt()}%"
@@ -343,7 +345,7 @@ private fun StatusModule(
                 )
                 Text(caption, color = pal.muted, fontSize = 12.sp)
             }
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     title, color = pal.text, fontSize = 17.sp,
@@ -352,7 +354,7 @@ private fun StatusModule(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    detail, color = pal.muted, fontSize = 14.sp, maxLines = 3,
+                    detail, color = pal.muted, fontSize = 14.sp, maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -384,7 +386,7 @@ private fun StatusModule(
                     }
                 }
                 drawPath(
-                    path, SdOrange.Line,
+                    path, pal.line,
                     style = Stroke(3.dp.toPx(), cap = StrokeCap.Butt),
                 )
             }
@@ -685,10 +687,12 @@ internal fun QueueModule(
         }
         Spacer(Modifier.height(12.dp))
         queue.forEachIndexed { index, item ->
-            QueueRow(
-                pal, item, item.id == selected?.id, encryptMode,
-                processing, removeEnabled, cb,
-            )
+            Box(Modifier.sdStagger(index)) {
+                QueueRow(
+                    pal, item, item.id == selected?.id, encryptMode,
+                    processing, removeEnabled, cb,
+                )
+            }
             if (index < queue.lastIndex) Spacer(Modifier.height(8.dp))
         }
     }
@@ -798,14 +802,16 @@ private fun QueueRow(
             )
         }
         val result = item.resultFile
-        if (item.state == ItemState.DONE && result != null) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SdGhostButton("保存到…", pal, modifier = Modifier.weight(1f)) {
-                    cb.onSaveResult(result)
-                }
-                SdGhostButton("分享", pal, modifier = Modifier.weight(1f)) {
-                    cb.onShareResults(listOf(result))
+        SdExpand(visible = item.state == ItemState.DONE && result != null) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SdGhostButton("保存到…", pal, modifier = Modifier.weight(1f)) {
+                        cb.onSaveResult(result!!)
+                    }
+                    SdGhostButton("分享", pal, modifier = Modifier.weight(1f)) {
+                        cb.onShareResults(listOf(result!!))
+                    }
                 }
             }
         }
@@ -824,7 +830,9 @@ private fun OptionsModule(
     cb: DecryptCallbacks,
 ) {
     SdCard(pal) {
-        if (encryptMode) {
+        SdExpand(visible = encryptMode) {
+          Column {
+            if (encryptMode) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SdGlyph(SdIcon.KEY, pal.accentText, Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
@@ -875,7 +883,11 @@ private fun OptionsModule(
                 )
             }
             Spacer(Modifier.height(12.dp))
-        } else {
+            }
+          }
+        }
+        SdExpand(visible = !encryptMode) {
+            Column {
             SdSwitchRow(
                 pal = pal,
                 icon = SdIcon.ARCHIVE,
@@ -885,6 +897,7 @@ private fun OptionsModule(
                 onCheckedChange = cb.onExportChange,
             )
             SdDivider(pal)
+            }
         }
         SdSwitchRow(
             pal = pal,

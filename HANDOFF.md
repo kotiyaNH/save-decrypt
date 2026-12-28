@@ -1,5 +1,22 @@
 # 存档解密交接（倒序）
 
+- 2026-12-28：v2.0.1 正式版已发布 Latest（双包 build3/vc9，头图）。2.0.2 批：双端外观颜色自定义（陶土橙默认+五套莫奈+自定义选色，持久化全应用跟随）、安卓手机适配全改（页边单层24/横屏不误判平板/限宽居中/底栏悬浮安全区/大字体换行，simrig 17 张真渲染验收）、双端弹簧动画、引擎 CRC 漏验根治（kotiya 解禁一处，21/21 复测，iOS 本就验 CRC）、proguard 删整包 -dontwarn 只保空桩类。引擎 Java 新哈希 4016e68c。
+- 2026-12-28：安卓手机适配全面重做+弹簧动画（2.0.2/vc10 批次，未推送
+  未构建）：手机内容双层边距 40dp 改单层页边 24dp；横屏手机不再误判
+  平板（判档加高≥600dp），横屏内容限宽 640dp 居中、底栏限宽 560dp；
+  底栏改悬浮胶囊（安全区内、底部留 12dp，内容底部预留 116dp、大字体
+  自动加大），状态行大字体 FlowRow 换行不截断。弹簧动画统一
+  spring(dampingRatio=0.8, stiffness=500)：页面切换 AnimatedContent
+  位移+淡入、底栏选中块滑动+图标放大、卡片展开 SdExpand/animateContentSize、
+  弹窗弹簧缩放、列表 stagger、进度/芯片/色块/引导帧与进度条；
+  减少动态开启降级淡入。simrig 安卓线本地真渲染改前（vc9）/改后各
+  17 张四档截图（K20 393×873/小屏 360×640/大字体 1.3/横屏 873×393）
+  全过，本地 Kotlin 编译通过；截图在
+  ~/workspace/save-decrypt-rebuild/phone-adapt/{before,after}/screenshots/。
+  本地坑：Java 网络全 reset，依赖走 file:// 本地仓补齐；Gradle worker
+  daemon 连不上 localhost，javac 排除后手动编译引擎类；graphics.path
+  原生库 bionic 版在 JVM 加载不了，本地截图用空 stub .so（不入仓）。
+
 - 2026-12-28：kotiya 定 Groundbox 只剩 $1.95 不付费省着用，公开仓 iOS 切 GitHub macOS 免费通道，Groundbox 只留私有仓/急构建；构建攒批、本地先验一次成功。本仓 build-ipa 已改 runs-on: macos-26。安卓 vc8 打开闪退根因：SfSymbolStub.kt 类名 SfSymbolStubKt 与引用 SfSymbolKt 对不上，已加 @file:JvmName 对齐升 vc9；验包须核对 dex 定义类名=引用类名。
 
 - 2026-12-28：重建首编双端失败已修（iOS run #6：闭包 self.state、

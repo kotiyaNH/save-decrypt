@@ -17,6 +17,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -31,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -48,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -89,7 +100,25 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) collectIntent(intent)
         setContent {
             val dark = isSystemInDarkTheme()
-            val pal = sdPalette(dark)
+            val appearancePrefs = remember {
+                getSharedPreferences("options", Context.MODE_PRIVATE)
+            }
+            var accentId by remember {
+                mutableStateOf(
+                    appearancePrefs.getString("appearance.accentId", null)
+                )
+            }
+            var customArgb by remember {
+                mutableIntStateOf(
+                    appearancePrefs.getInt(
+                        "appearance.customArgb", 0xFFD97757.toInt()
+                    )
+                )
+            }
+            val accent = remember(accentId, customArgb) {
+                sdAccentById(accentId, customArgb)
+            }
+            val pal = sdPalette(dark, accent)
             SideEffect {
                 val bar = if (dark) AndroidColor.rgb(28, 25, 23)
                 else AndroidColor.rgb(250, 249, 245)
@@ -100,18 +129,18 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            // 双库桥接同一套橙线色：Glasmio 玻璃 accent 深橙，
-            // Mochi 正文令牌种子陶土橙，静态配色不取壁纸色。
+            // 双库桥接当前外观色：Glasmio 玻璃 accent 用深色，
+            // Mochi 正文令牌种子用线条色，静态配色不取壁纸色。
             GlasmioTheme(
                 isDark = dark,
-                colorScheme = glasmioColorScheme(dark, SdOrange.Deep),
+                colorScheme = glasmioColorScheme(dark, accent.deep),
                 colors = GlassColors(
                     isDark = dark,
-                    accent = SdOrange.Deep,
+                    accent = accent.deep,
                     content = pal.text,
                     secondaryContent = pal.muted,
                     container = pal.panelBg.copy(alpha = 0.92f),
-                    prominentContainer = SdOrange.Deep.copy(alpha = 1.0f),
+                    prominentContainer = accent.deep.copy(alpha = 1.0f),
                     subtleStroke = pal.border,
                     groupedBackground = pal.appBg,
                     elevatedBackground = pal.panelBg,
@@ -120,9 +149,9 @@ class MainActivity : ComponentActivity() {
                     destructive = pal.danger,
                 ),
             ) {
-                val mochiController = remember {
+                val mochiController = remember(accent.line) {
                     ThemeController(
-                        ColorSchemeMode.System, keyColor = SdOrange.Line,
+                        ColorSchemeMode.System, keyColor = accent.line,
                     )
                 }
                 MochiTheme(
@@ -134,7 +163,17 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.fillMaxSize().background(pal.appBg))
                         },
                         overlayContent = {
-                            AppRoot(dark, pal, incomingUris) {
+                            AppRoot(
+                                dark, pal, accent, customArgb, incomingUris,
+                                onAccentChange = { id, argb ->
+                                    accentId = id
+                                    customArgb = argb
+                                    appearancePrefs.edit()
+                                        .putString("appearance.accentId", id)
+                                        .putInt("appearance.customArgb", argb)
+                                        .apply()
+                                },
+                            ) {
                                 incomingUris.clear()
                             }
                         },
@@ -172,7 +211,10 @@ class MainActivity : ComponentActivity() {
 private fun AppRoot(
     dark: Boolean,
     pal: SdPalette,
+    accent: SdAccent,
+    customArgb: Int,
     incomingUris: List<Uri>,
+    onAccentChange: (String, Int) -> Unit,
     clearIncoming: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -980,8 +1022,8 @@ private fun AppRoot(
     )
 
     @Composable
-    fun MainPane(showQueue: Boolean) {
-        when (tab) {
+    fun MainPaneContent(page: Int, showQueue: Boolean) {
+        when (page) {
             0 -> DecryptPane(
                 pal, queue, selected, encryptMode, keyInput,
                 exportMcWorld, notifyWhenDone, processing, picking, cleaning,
@@ -1002,7 +1044,7 @@ private fun AppRoot(
                 deleteEnabled = !busy,
             )
             else -> SettingsPane(
-                pal, exportMcWorld, { setExport(it) }, notifyWhenDone,
+                pal, accent, customArgb, onAccentChange, exportMcWorld, { setExport(it) }, notifyWhenDone,
                 { onNotifyChange(it) }, autoIntegrityCheck,
                 { setAutoIntegrityCheck(it) }, busy,
                 onCleanupAll = { onDone -> requestCleanupAll(onDone) },
@@ -1015,20 +1057,55 @@ private fun AppRoot(
         }
     }
 
+    @Composable
+    fun MainPane(showQueue: Boolean) {
+        // 页面切换弹簧动画：按页序方向滑入+淡入，减少动态只淡入
+        val reduced = rememberReducedMotion()
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(tween(160)) togetherWith fadeOut(tween(140))
+                } else {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(sdSpringOffset(false)) {
+                        dir * it / 4
+                    } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(sdSpringOffset(false)) {
+                            -dir * it / 4
+                        } + fadeOut(tween(160)))
+                }
+            },
+            label = "pageSwitch",
+        ) { page ->
+            MainPaneContent(page, showQueue)
+        }
+    }
+
     if (showOnboarding) {
-        OnboardingOverlay(dark, pal) {
-            prefs.edit().putBoolean("onboarding.seen", true).apply()
-            showOnboarding = false
-            onboardingManual = false
-            drainPendingExternal()
+        val reduced = rememberReducedMotion()
+        AnimatedVisibility(
+            visible = true,
+            enter = if (reduced) fadeIn(tween(160))
+            else fadeIn(tween(200)) + scaleIn(
+                sdSpringFloat(false), initialScale = 0.96f,
+            ),
+        ) {
+            OnboardingOverlay(dark, pal) {
+                prefs.edit().putBoolean("onboarding.seen", true).apply()
+                showOnboarding = false
+                onboardingManual = false
+                drainPendingExternal()
+            }
         }
     } else {
         BoxWithConstraints(
             Modifier.fillMaxSize().background(pal.appBg)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
-            val tablet = maxWidth >= 840.dp
-            val wide = maxWidth >= 1080.dp
+            // 平板判档看最小边：横屏手机宽 873 但高只有 393，绝不进平板栏
+            val tablet = maxWidth >= 840.dp && maxHeight >= 600.dp
+            val wide = maxWidth >= 1080.dp && maxHeight >= 600.dp
             val density = LocalDensity.current
             val imeVisible = WindowInsets.ime.getBottom(density) > 0
             if (tablet) {
@@ -1058,22 +1135,40 @@ private fun AppRoot(
                     }
                 }
             } else {
-                Column(
-                    Modifier.fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                ) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                // 手机：内容单栏（页边距由各页 24dp 统一），底栏悬浮在
+                // 安全区上方，内容底部预留高度不被底栏挡住；横屏限宽居中。
+                val landscape = maxWidth > maxHeight
+                val phoneMaxWidth = maxWidth
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.align(Alignment.TopCenter)
+                            .widthIn(max = if (landscape) 640.dp else phoneMaxWidth)
+                            .fillMaxSize()
+                            // 大字体时状态行换行变高，预留同步加大不挡内容
+                            .padding(
+                                bottom = if (imeVisible) 0.dp else
+                                    (116 + ((density.fontScale - 1f)
+                                        .coerceAtLeast(0f) * 80)).dp
+                            )
+                    ) {
                         MainPane(showQueue = true)
                     }
                     if (!imeVisible) {
-                        StatusLine(
-                            pal, queue, selected, encryptMode, processing,
-                            picking, cleaning, progressFraction, progressStage,
-                            autoIntegrityCheck,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        PhoneBottomNav(pal, tab) { tab = it }
-                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            Modifier.align(Alignment.BottomCenter)
+                                .widthIn(max = 560.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 12.dp)
+                        ) {
+                            StatusLine(
+                                pal, queue, selected, encryptMode, processing,
+                                picking, cleaning, progressFraction,
+                                progressStage, autoIntegrityCheck,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            PhoneBottomNav(pal, tab) { tab = it }
+                        }
                     }
                 }
             }

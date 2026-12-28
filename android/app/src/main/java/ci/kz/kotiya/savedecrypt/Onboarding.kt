@@ -1,6 +1,14 @@
 package ci.kz.kotiya.savedecrypt
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -54,16 +62,35 @@ internal fun OnboardingOverlay(
             .background(if (dark) SdOrange.WarmBlack else SdOrange.Cream)
             .windowInsetsPadding(WindowInsets.safeContent)
     ) {
-        KeyToothLines(dark, dynamic = true)
+        KeyToothLines(dark, pal, dynamic = true)
         Column(
             Modifier.align(Alignment.Center)
                 .widthIn(max = 560.dp)
                 .fillMaxWidth().fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 32.dp, vertical = 32.dp),
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            when (frame) {
+            val reduced = rememberReducedMotion()
+            AnimatedContent(
+                targetState = frame,
+                transitionSpec = {
+                    if (reduced) {
+                        fadeIn(tween(160)) togetherWith fadeOut(tween(140))
+                    } else {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (slideInHorizontally(sdSpringOffset(false)) {
+                            dir * it / 3
+                        } + fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(sdSpringOffset(false)) {
+                                -dir * it / 3
+                            } + fadeOut(tween(160)))
+                    }
+                },
+                label = "onboardingFrame",
+            ) { currentFrame ->
+            Column {
+            when (currentFrame) {
                 0 -> {
                     Text(
                         "存档解密", fontFamily = SdOrange.Serif,
@@ -126,15 +153,21 @@ internal fun OnboardingOverlay(
                     )
                 }
             }
+            }
+            }
             Spacer(Modifier.height(32.dp))
             // 细线进度 + 帧号（不用圆点）
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.weight(1f).height(2.dp).background(pal.border)
                 ) {
+                    val progress by animateFloatAsState(
+                        (frame + 1) / 3f, sdSpringFloat(reduced),
+                        label = "onboardingProgress",
+                    )
                     Box(
-                        Modifier.fillMaxWidth((frame + 1) / 3f)
-                            .height(2.dp).background(SdOrange.Deep)
+                        Modifier.fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(2.dp).background(pal.accent)
                     )
                 }
                 Spacer(Modifier.width(12.dp))

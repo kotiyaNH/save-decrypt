@@ -58,6 +58,7 @@ struct LockArcMark: Shape {
 /// 开屏引导的完全动态游荡线：三条橙线持续横穿、摆动、带钥匙齿。
 /// 只在引导页出现；减少动态时静止。不吃触摸、不进无障碍树。
 struct WanderingKeyLines: View {
+    @Environment(\.sdAccent) private var accent
     var variant: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -129,7 +130,7 @@ struct WanderingKeyLines: View {
         }
         context.stroke(
             path,
-            with: .color(SDTheme.orange.opacity(opacity)),
+            with: .color(accent.line.opacity(opacity)),
             style: StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .miter)
         )
     }
@@ -158,13 +159,25 @@ extension View {
     func sdCard() -> some View { modifier(CardModifier()) }
 
     /// 入场：依次上浮淡入（渐亮不硬切），减少动态时直接呈现。
+    /// Tab 页切换过渡：新页从轻微下沉+缩小弹簧浮正，
+    /// 减少动态时只淡入。挂在每个 Tab 内容上，isActive 翻转即触发。
+    func sdTabTransition(isActive: Bool, reduceMotion: Bool) -> some View {
+        opacity(isActive ? 1 : 0)
+            .scaleEffect(reduceMotion || isActive ? 1 : 0.98)
+            .offset(y: reduceMotion || isActive ? 0 : 12)
+            .animation(
+                SDMotion.animation(reduceMotion: reduceMotion),
+                value: isActive
+            )
+    }
+
     func entrance(_ appeared: Bool, delay: Double, reduceMotion: Bool) -> some View {
         opacity(reduceMotion || appeared ? 1 : 0)
             .offset(y: reduceMotion || appeared ? 0 : 20)
             .animation(
                 reduceMotion
-                    ? nil
-                    : .spring(response: 0.55, dampingFraction: 0.85).delay(delay),
+                    ? .easeInOut(duration: 0.2)
+                    : SDMotion.entrance.delay(delay),
                 value: appeared
             )
     }
@@ -172,6 +185,7 @@ extension View {
 
 /// 状态芯片：实色浅底 + 深色字，深浅都保对比。
 struct StatusChip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
     let color: Color
 
@@ -185,12 +199,14 @@ struct StatusChip: View {
             .padding(.vertical, 4)
             .background(color.opacity(0.14), in: Capsule())
             .contentTransition(.opacity)
-            .animation(.easeInOut(duration: 0.25), value: text)
+            .animation(SDMotion.animation(reduceMotion: reduceMotion), value: text)
+            .animation(SDMotion.animation(reduceMotion: reduceMotion), value: color)
     }
 }
 
 /// 模块小标题：衬线 + 钥匙齿短线点缀。
 struct ModuleTitle: View {
+    @Environment(\.sdAccent) private var accent
     let title: String
     var trailing: String? = nil
 
@@ -202,7 +218,7 @@ struct ModuleTitle: View {
             if let trailing {
                 Text(trailing)
                     .font(.caption)
-                    .foregroundStyle(SDTheme.orangeText)
+                    .foregroundStyle(accent.text)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -213,17 +229,18 @@ struct ModuleTitle: View {
 
 /// 信息行：图标 + 标题/说明 + 右侧芯片，行间发丝线分隔由调用方加。
 struct InfoRow: View {
+    @Environment(\.sdAccent) private var accent
     let icon: String
     let title: String
     let detail: String
     var chip: String? = nil
-    var chipColor: Color = SDTheme.orangeText
+    var chipColor: Color? = nil
 
     var body: some View {
         HStack(spacing: SDTheme.Space.group) {
             Image(systemName: icon)
                 .font(.body)
-                .foregroundStyle(SDTheme.orangeText)
+                .foregroundStyle(accent.text)
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -240,7 +257,7 @@ struct InfoRow: View {
             }
             Spacer(minLength: 0)
             if let chip {
-                StatusChip(text: chip, color: chipColor)
+                StatusChip(text: chip, color: chipColor ?? accent.text)
             }
         }
         .padding(.vertical, SDTheme.Space.tight)
@@ -251,6 +268,8 @@ struct InfoRow: View {
 // MARK: - 主操作按钮（原生 Liquid Glass 承载层）
 
 struct PrimaryActionButton: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     let systemImage: String?
     let action: () -> Void
@@ -276,7 +295,10 @@ struct PrimaryActionButton: View {
         }
         .buttonStyle(.glassProminent)
         .controlSize(.large)
-        .tint(SDTheme.buttonFill)
+        .tint(accent.buttonFill)
+        .contentTransition(.opacity)
+        .animation(SDMotion.animation(reduceMotion: reduceMotion), value: title)
+        .animation(SDMotion.animation(reduceMotion: reduceMotion), value: accent.lineHex)
     }
 }
 

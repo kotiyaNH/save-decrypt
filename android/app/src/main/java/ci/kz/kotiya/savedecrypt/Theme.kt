@@ -1,9 +1,19 @@
 package ci.kz.kotiya.savedecrypt
 
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -66,6 +77,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import ui.feice.mochi.basic.MochiSurface
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
+import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 // 橙线钥匙齿线主题层：Mochi 管正文实色卡/列表/G2 圆角，
@@ -81,6 +93,120 @@ internal object SdOrange {
     val Serif = FontFamily.Serif
 }
 
+
+/** 外观颜色：一套线条色 + 派生的深色/文字色。默认陶土橙保留原值不漂移。 */
+internal class SdAccent(
+    val id: String,
+    val name: String,
+    val line: Color,
+    val deep: Color,
+    val textLight: Color,
+    val textDark: Color,
+    val selLight: Color,
+    val selDark: Color,
+)
+
+private fun sdBlend(a: Color, b: Color, k: Float): Color = Color(
+    red = a.red + (b.red - a.red) * k,
+    green = a.green + (b.green - a.green) * k,
+    blue = a.blue + (b.blue - a.blue) * k,
+)
+
+private fun sdLuminance(c: Color): Double {
+    fun f(v: Float): Double {
+        val x = v.toDouble()
+        return if (x <= 0.04045) x / 12.92
+        else Math.pow((x + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * f(c.red) + 0.7152 * f(c.green) + 0.0722 * f(c.blue)
+}
+
+private fun sdContrast(a: Color, b: Color): Double {
+    val la = sdLuminance(a)
+    val lb = sdLuminance(b)
+    return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+}
+
+/** HSL 明度平移，保色相不混灰。 */
+private fun sdShiftLightness(c: Color, dl: Float): Color {
+    val max = maxOf(c.red, c.green, c.blue)
+    val min = minOf(c.red, c.green, c.blue)
+    val l = (max + min) / 2f
+    val d = max - min
+    val sat = if (d == 0f) 0f
+    else if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+    val hue = when {
+        d == 0f -> 0f
+        max == c.red -> ((c.green - c.blue) / d) % 6f
+        max == c.green -> (c.blue - c.red) / d + 2f
+        else -> (c.red - c.green) / d + 4f
+    } * 60f
+    val hueNorm = ((hue % 360f) + 360f) % 360f
+    val nl = (l + dl).coerceIn(0f, 1f)
+    val chroma = (1f - kotlin.math.abs(2f * nl - 1f)) * sat
+    val x = chroma * (1f - kotlin.math.abs((hueNorm / 60f) % 2f - 1f))
+    val m = nl - chroma / 2f
+    val (r, g, b) = when {
+        hueNorm < 60f -> Triple(chroma, x, 0f)
+        hueNorm < 120f -> Triple(x, chroma, 0f)
+        hueNorm < 180f -> Triple(0f, chroma, x)
+        hueNorm < 240f -> Triple(0f, x, chroma)
+        hueNorm < 300f -> Triple(x, 0f, chroma)
+        else -> Triple(chroma, 0f, x)
+    }
+    return Color(r + m, g + m, b + m)
+}
+
+/**
+ * 由线条色派生整套：deep 白字对比≥4.5；
+ * textLight 对奶油纸/白卡/浅选中底、textDark 对暖黑/深卡/深选中底均≥4.7。
+ */
+internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
+    val selLight = sdBlend(line, SdOrange.Cream, 0.82f)
+    val selDark = sdBlend(line, SdOrange.WarmBlack, 0.78f)
+    var deep = line
+    while (sdContrast(Color.White, deep) < 4.5) {
+        deep = sdShiftLightness(deep, -0.01f)
+    }
+    var textLight = line
+    while (minOf(
+            sdContrast(textLight, SdOrange.Cream),
+            sdContrast(textLight, Color.White),
+            sdContrast(textLight, selLight),
+        ) < 4.7
+    ) {
+        textLight = sdShiftLightness(textLight, -0.01f)
+    }
+    var textDark = line
+    while (minOf(
+            sdContrast(textDark, SdOrange.WarmBlack),
+            sdContrast(textDark, Color(0xFF292524)),
+            sdContrast(textDark, selDark),
+        ) < 4.7
+    ) {
+        textDark = sdShiftLightness(textDark, 0.01f)
+    }
+    return SdAccent(id, name, line, deep, textLight, textDark, selLight, selDark)
+}
+
+/** 预设：默认陶土橙 + 五套莫奈色（线条色双端同口径）。 */
+internal val sdAccentPresets: List<SdAccent> = listOf(
+    SdAccent(
+        "terracotta", "陶土橙", SdOrange.Line, SdOrange.Deep,
+        SdOrange.DeepText, Color(0xFFF0B48E),
+        Color(0xFFF7E3D3), Color(0xFF4A2E20),
+    ),
+    sdDeriveAccent("waterlily", "睡莲蓝紫", Color(0xFF7A7FC4)),
+    sdDeriveAccent("mistgreen", "雾绿", Color(0xFF6FA287)),
+    sdDeriveAccent("sunsetgold", "落日金", Color(0xFFC9973F)),
+    sdDeriveAccent("sakura", "樱粉", Color(0xFFC97B8E)),
+    sdDeriveAccent("nightblue", "夜蓝", Color(0xFF4A6FA5)),
+)
+
+internal fun sdAccentById(id: String?, customArgb: Int): SdAccent =
+    if (id == "custom") sdDeriveAccent("custom", "自定义", Color(customArgb))
+    else sdAccentPresets.firstOrNull { it.id == id } ?: sdAccentPresets[0]
+
 internal class SdPalette(
     val appBg: Color,
     val panelBg: Color,
@@ -90,6 +216,8 @@ internal class SdPalette(
     val muted: Color,
     val accent: Color,
     val accentText: Color,
+    val line: Color,
+    val lineSoft: Color,
     val selBg: Color,
     val inputBg: Color,
     val warnBg: Color,
@@ -99,16 +227,22 @@ internal class SdPalette(
     val controlBorder: Color,
 )
 
-internal fun sdPalette(dark: Boolean): SdPalette = if (dark) SdPalette(
+internal fun sdPalette(
+    dark: Boolean,
+    accent: SdAccent = sdAccentPresets[0],
+): SdPalette = if (dark) SdPalette(
     appBg = SdOrange.WarmBlack,
     panelBg = Color(0xFF292524),
     raisedBg = Color(0xFF332C27),
     border = Color(0xFF453C35),
     text = Color(0xFFF5F0E8),
     muted = Color(0xFFB8A99A),
-    accent = SdOrange.Deep,
-    accentText = Color(0xFFF0B48E),
-    selBg = Color(0xFF4A2E20),
+    accent = accent.deep,
+    accentText = accent.textDark,
+    line = accent.line,
+    lineSoft = if (accent.id == "terracotta") Color(0xFFC97B54)
+    else sdBlend(accent.line, Color.White, 0.18f),
+    selBg = accent.selDark,
     inputBg = Color(0xFF332C27),
     warnBg = Color(0xFF4A3A12),
     warnText = Color(0xFFF2D38A),
@@ -122,15 +256,19 @@ internal fun sdPalette(dark: Boolean): SdPalette = if (dark) SdPalette(
     border = Color(0xFFE3D9CB),
     text = Color(0xFF292524),
     muted = Color(0xFF6B5D52),
-    accent = SdOrange.Deep,
-    accentText = SdOrange.DeepText,
-    selBg = Color(0xFFF7E3D3),
+    accent = accent.deep,
+    accentText = accent.textLight,
+    line = accent.line,
+    lineSoft = if (accent.id == "terracotta") SdOrange.LineSoft
+    else sdBlend(accent.line, Color.White, 0.35f),
+    selBg = accent.selLight,
     inputBg = Color(0xFFF6F1E8),
     warnBg = Color(0xFFFDF3D6),
     warnText = Color(0xFF7A4D00),
     danger = Color(0xFFB03A2E),
     success = Color(0xFF1E6B4F),
-    controlBorder = Color(0xFFC97B54),
+    controlBorder = if (accent.id == "terracotta") Color(0xFFC97B54)
+    else sdBlend(accent.line, Color.Black, 0.12f),
 )
 
 @Composable
@@ -146,25 +284,82 @@ internal fun rememberReducedMotion(): Boolean {
     }
 }
 
-private var sdRisePlayed = false
+/**
+ * 弹簧动画口径（kotiya 2026-12-28：页面要有弹簧动画）：
+ * dampingRatio 0.8 轻微过冲、stiffness 中等，手感自然不僵硬；
+ * 减少动态开启时一律降级为短淡入，不位移不缩放。
+ */
+internal const val SD_SPRING_DAMPING = 0.8f
+internal const val SD_SPRING_STIFFNESS = 500f
 
-/** 内容逐项浮现：错峰淡入上移，只首屏播一次，减少动态直接显示。 */
+internal fun sdSpringFloat(reduced: Boolean): FiniteAnimationSpec<Float> =
+    if (reduced) tween(160) else spring<Float>(
+        dampingRatio = SD_SPRING_DAMPING, stiffness = SD_SPRING_STIFFNESS,
+    )
+
+internal fun sdSpringOffset(reduced: Boolean): FiniteAnimationSpec<IntOffset> =
+    if (reduced) tween(160) else spring<IntOffset>(
+        dampingRatio = SD_SPRING_DAMPING, stiffness = SD_SPRING_STIFFNESS,
+    )
+
+internal fun sdSpringColor(reduced: Boolean): FiniteAnimationSpec<Color> =
+    if (reduced) tween(160) else spring<Color>(
+        dampingRatio = SD_SPRING_DAMPING, stiffness = SD_SPRING_STIFFNESS,
+    )
+
+/**
+ * 列表/卡片逐项弹簧浮现：错峰上移+淡入（stagger）。
+ * 每次进入组合播一次；减少动态直接显示。
+ */
 @Composable
-internal fun Modifier.sdRise(index: Int): Modifier {
+internal fun Modifier.sdStagger(index: Int): Modifier {
     val reduced = rememberReducedMotion()
-    val progress = remember {
-        Animatable(if (reduced || sdRisePlayed) 1f else 0f)
-    }
+    val progress = remember { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(Unit) {
-        if (!reduced && !sdRisePlayed) {
-            progress.animateTo(1f, tween(400, delayMillis = index * 60))
-            if (index == 0) sdRisePlayed = true
+        if (!reduced) {
+            delay((index.coerceAtMost(8)) * 45L)
+            progress.animateTo(
+                1f,
+                spring(
+                    dampingRatio = SD_SPRING_DAMPING,
+                    stiffness = SD_SPRING_STIFFNESS,
+                ),
+            )
         }
     }
     return this.graphicsLayer {
-        alpha = progress.value
-        translationY = (1f - progress.value) * 32f
+        alpha = progress.value.coerceIn(0f, 1f)
+        translationY = (1f - progress.value) * 28f
     }
+}
+
+/** 兼容旧调用：首屏逐项浮现同 sdStagger。 */
+@Composable
+internal fun Modifier.sdRise(index: Int): Modifier = sdStagger(index)
+
+/** 卡片展开/收起：弹簧高度+淡入，减少动态只淡入。 */
+@Composable
+internal fun SdExpand(
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduced) fadeIn(tween(160))
+        else expandVertically(
+            spring(
+                dampingRatio = SD_SPRING_DAMPING,
+                stiffness = SD_SPRING_STIFFNESS,
+            )
+        ) + fadeIn(tween(180)),
+        exit = if (reduced) fadeOut(tween(140))
+        else shrinkVertically(
+            spring(
+                dampingRatio = 0.9f, stiffness = SD_SPRING_STIFFNESS,
+            )
+        ) + fadeOut(tween(140)),
+    ) { content() }
 }
 
 /**
@@ -175,6 +370,7 @@ internal fun Modifier.sdRise(index: Int): Modifier {
 @Composable
 internal fun KeyToothLines(
     dark: Boolean,
+    pal: SdPalette,
     modifier: Modifier = Modifier,
     dynamic: Boolean = false,
 ) {
@@ -220,8 +416,7 @@ internal fun KeyToothLines(
                 path.quadraticBezierTo(prev.x, prev.y, mid.x, mid.y)
             }
             path.lineTo(pts.last().x, pts.last().y)
-            val color = if (lineIndex == 0) SdOrange.Line
-            else if (dark) Color(0xFFC97B54) else SdOrange.LineSoft
+            val color = if (lineIndex == 0) pal.line else pal.lineSoft
             drawPath(
                 path, color = color,
                 style = Stroke(width = widthDp.dp.toPx(), cap = StrokeCap.Butt),
@@ -238,7 +433,7 @@ internal fun KeyToothLines(
                         lineTo(p.x + tooth * 0.55f, p.y + tooth)
                     }
                     drawPath(
-                        toothPath, color = SdOrange.Line,
+                        toothPath, color = pal.line,
                         style = Stroke(
                             width = widthDp.dp.toPx(), cap = StrokeCap.Butt,
                         ),
@@ -269,7 +464,7 @@ internal fun KeyToothMark(pal: SdPalette, modifier: Modifier = Modifier) {
             lineTo(w, y)
         }
         drawPath(
-            path, color = SdOrange.Line,
+            path, color = pal.line,
             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Butt),
         )
     }
@@ -552,8 +747,14 @@ internal fun SdCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val reduced = rememberReducedMotion()
     MochiSurface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().animateContentSize(
+            if (reduced) tween(160) else spring(
+                dampingRatio = SD_SPRING_DAMPING,
+                stiffness = SD_SPRING_STIFFNESS,
+            )
+        ),
         shape = MochiRoundedRectangle(24.dp),
         color = pal.panelBg,
         contentColor = pal.text,
@@ -569,7 +770,10 @@ internal fun SdCard(
 
 @Composable
 internal fun SdChip(text: String, color: Color, pal: SdPalette) {
-    val bg by animateColorAsState(color.copy(alpha = 0.14f), label = "chipBg")
+    val reduced = rememberReducedMotion()
+    val bg by animateColorAsState(
+        color.copy(alpha = 0.14f), sdSpringColor(reduced), label = "chipBg",
+    )
     Box(
         Modifier.clip(MochiCapsule).background(bg)
             .border(1.dp, color.copy(alpha = 0.45f), MochiCapsule)
@@ -682,7 +886,7 @@ internal fun SdSwitchRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                title, color = pal.text, fontSize = 16.sp, maxLines = 1,
+                title, color = pal.text, fontSize = 16.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
@@ -693,7 +897,7 @@ internal fun SdSwitchRow(
             GlasmioSwitch(
                 checked = checked,
                 onCheckedChange = { if (enabled) onCheckedChange(it) },
-                onTintColor = SdOrange.Deep,
+                onTintColor = pal.accent,
                 modifier = Modifier
                     .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
                     .semantics { contentDescription = "${title}开关" },
@@ -735,9 +939,29 @@ internal fun SdDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         val maxH = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+        val reduced = rememberReducedMotion()
+        val enter = remember { Animatable(if (reduced) 1f else 0f) }
+        LaunchedEffect(Unit) {
+            if (!reduced) {
+                enter.animateTo(
+                    1f,
+                    spring(
+                        dampingRatio = SD_SPRING_DAMPING,
+                        stiffness = SD_SPRING_STIFFNESS,
+                    ),
+                )
+            }
+        }
         MochiSurface(
             modifier = Modifier.padding(horizontal = 24.dp)
-                .widthIn(max = 560.dp).heightIn(max = maxH).fillMaxWidth(),
+                .widthIn(max = 560.dp).heightIn(max = maxH).fillMaxWidth()
+                .graphicsLayer {
+                    alpha = enter.value.coerceIn(0f, 1f)
+                    val s = 0.92f + 0.08f * enter.value
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - enter.value) * 24f
+                },
             shape = MochiRoundedRectangle(28.dp),
             color = pal.panelBg,
             contentColor = pal.text,

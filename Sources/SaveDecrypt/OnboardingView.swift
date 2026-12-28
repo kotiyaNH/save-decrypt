@@ -5,6 +5,7 @@ import SwiftUI
 /// 绝不每次冷启动都放。橙线完全动态游荡只在这里，
 /// 线层不吃触摸，跳过/继续按钮恒可点，不卡首屏。
 struct OnboardingView: View {
+    @Environment(\.sdAccent) private var accent
     let onFinish: () -> Void
     @State private var page = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -35,7 +36,7 @@ struct OnboardingView: View {
             WanderingKeyLines(variant: page)
                 .ignoresSafeArea()
                 .animation(
-                    reduceMotion ? nil : .easeInOut(duration: 0.6),
+                    SDMotion.animation(reduceMotion: reduceMotion),
                     value: page
                 )
 
@@ -46,7 +47,7 @@ struct OnboardingView: View {
                             Spacer()
                             LockArcMark()
                                 .stroke(
-                                    SDTheme.orange,
+                                    accent.line,
                                     style: StrokeStyle(
                                         lineWidth: 5, lineCap: .butt, lineJoin: .miter
                                     )
@@ -74,8 +75,12 @@ struct OnboardingView: View {
                     HStack(spacing: SDTheme.Space.tight) {
                         ForEach(pages.indices, id: \.self) { index in
                             Rectangle()
-                                .fill(index == page ? SDTheme.orange : SDTheme.line)
+                                .fill(index == page ? accent.line : SDTheme.line)
                                 .frame(height: 3)
+                                .animation(
+                                    SDMotion.animation(reduceMotion: reduceMotion),
+                                    value: page
+                                )
                         }
                     }
                     .accessibilityHidden(true)
@@ -85,16 +90,15 @@ struct OnboardingView: View {
                     ) {
                         if page == pages.count - 1 {
                             onFinish()
-                        } else if reduceMotion {
-                            page += 1
                         } else {
-                            withAnimation(.easeInOut(duration: 0.35)) {
+                            withSDSpring(reduceMotion: reduceMotion) {
                                 page += 1
                             }
                         }
                     }
                     .accessibilityIdentifier("onboardingNext")
 
+                    Group {
                     if page < pages.count - 1 {
                         Button("跳过") { onFinish() }
                             .font(.subheadline)
@@ -107,6 +111,12 @@ struct OnboardingView: View {
                             .foregroundStyle(SDTheme.muted)
                             .frame(minHeight: 44)
                     }
+                    }
+                    .transition(SDMotion.markTransition(reduceMotion: reduceMotion))
+                    .animation(
+                        SDMotion.animation(reduceMotion: reduceMotion),
+                        value: page
+                    )
                 }
                 .padding(.horizontal, SDTheme.Space.page)
                 .padding(.bottom, SDTheme.Space.page)

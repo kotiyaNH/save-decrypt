@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -152,12 +152,12 @@ internal fun RecordsPane(
                     }
                     LazyColumn(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(filtered, key = { it.id }) { record ->
+                        itemsIndexed(filtered, key = { _, it -> it.id }) { index, record ->
                             val checked = selectedIds.contains(record.id)
                             Row(
-                                Modifier.fillMaxWidth()
+                                Modifier.fillMaxWidth().sdStagger(index)
                                     .clip(MochiRoundedRectangle(16.dp))
                                     .background(
                                         if (editing && checked) pal.selBg
@@ -189,7 +189,7 @@ internal fun RecordsPane(
                                             else selectedIds.remove(record.id)
                                         },
                                         colors = CheckboxDefaults.colors(
-                                            checkedColor = SdOrange.Deep,
+                                            checkedColor = pal.accent,
                                             checkmarkColor = androidx.compose.ui.graphics.Color.White,
                                             uncheckedColor = pal.muted,
                                         ),
@@ -231,15 +231,17 @@ internal fun RecordsPane(
                             }
                         }
                     }
-                    if (editing) {
-                        Spacer(Modifier.height(12.dp))
-                        SdGhostButton(
-                            "删除选中的 ${selectedIds.size} 条", pal,
-                            enabled = selectedIds.isNotEmpty() && deleteEnabled,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            pendingDelete =
-                                history.filter { selectedIds.contains(it.id) }
+                    SdExpand(visible = editing) {
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            SdGhostButton(
+                                "删除选中的 ${selectedIds.size} 条", pal,
+                                enabled = selectedIds.isNotEmpty() && deleteEnabled,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                pendingDelete =
+                                    history.filter { selectedIds.contains(it.id) }
+                            }
                         }
                     }
                 }
@@ -289,7 +291,8 @@ private fun EmptyState(
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(8.dp))
-            Text(detail, color = pal.muted, fontSize = 14.sp)
+            Text(detail, color = pal.muted, fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 24.dp))
         }
     }
 }
@@ -333,7 +336,7 @@ private fun RecordDetail(
             )
         }
         Spacer(Modifier.height(16.dp))
-        SdCard(pal) {
+        SdCard(pal, Modifier.sdStagger(0)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SdGlyph(
                     if (record.succeeded) SdIcon.CHECK else SdIcon.ERROR,

@@ -1554,10 +1554,16 @@ public final class SaveDecryptEngine {
                 throw new EngineException("压缩包里有大小未知的条目，无法可靠处理，请重新打包存档。");
             }
             long position = 0; // 正文内偏移（XOR 周期对齐）
+            // 原始条目 CRC 校验：STORED 条目 ZipFile 流不验 CRC，
+            // 只比字节数会把翻字节的损坏包静默变换成「成功」结果。
+            // 对变换前的原始字节（含解密时跳过的魔数头）顺带算 CRC，
+            // 拷完与中央目录记录比对。
+            CRC32 crc = new CRC32();
             int n;
             while ((n = in.read(buf)) > 0) {
                 // 大文件循环里也要查取消，不能等整个条目拷完
                 checkCancelled(cancelled);
+                crc.update(buf, 0, n);
                 int start = 0;
                 if (skip > 0) {
                     int skipped = (int) Math.min(skip, n);
@@ -1587,6 +1593,9 @@ public final class SaveDecryptEngine {
             // 不能产出一个看似成功的结果包
             if (written != expected) {
                 throw new EngineException("存档文件已损坏（条目大小与记录不符），无法可靠处理，请重新打包后再试。");
+            }
+            if (meta.entry.getCrc() >= 0 && crc.getValue() != meta.entry.getCrc()) {
+                throw new EngineException("存档文件已损坏（条目 CRC 校验不符），无法可靠处理，请重新打包后再试。");
             }
         }
     }

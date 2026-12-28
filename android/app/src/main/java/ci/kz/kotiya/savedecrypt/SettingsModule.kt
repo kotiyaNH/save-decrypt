@@ -4,7 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,10 +21,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.Slider
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +57,9 @@ import ui.feice.mochi.shape.MochiRoundedRectangle
 @Composable
 internal fun SettingsPane(
     pal: SdPalette,
+    accent: SdAccent,
+    customArgb: Int,
+    onAccentChange: (String, Int) -> Unit,
     exportMcWorld: Boolean,
     onExportChange: (Boolean) -> Unit,
     notifyWhenDone: Boolean,
@@ -60,6 +74,7 @@ internal fun SettingsPane(
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var confirmCleanup by remember { mutableStateOf(false) }
+    var customOpen by remember { mutableStateOf(false) }
     var cleanupResult by remember { mutableStateOf<String?>(null) }
     var resultsSize by remember { mutableStateOf<Long?>(null) }
     var stagingSize by remember { mutableStateOf<Long?>(null) }
@@ -91,7 +106,7 @@ internal fun SettingsPane(
         )
         Spacer(Modifier.height(8.dp))
         KeyToothMark(pal)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
 
         SdCard(pal) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -117,7 +132,64 @@ internal fun SettingsPane(
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
+
+
+        SettingsSection(pal, "外观") {
+            Text(
+                "选一个喜欢的颜色，线条、按钮和选中状态会一起换。默认陶土橙。",
+                color = pal.muted, fontSize = 13.sp, lineHeight = 20.sp,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            sdAccentPresets.chunked(3).forEach { rowPresets ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowPresets.forEach { preset ->
+                        AccentSwatch(
+                            pal, preset.name, preset.line,
+                            selected = accent.id == preset.id,
+                            modifier = Modifier.weight(1f),
+                        ) { onAccentChange(preset.id, customArgb) }
+                    }
+                    repeat(3 - rowPresets.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            SdDivider(pal)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                    .semantics { contentDescription = "自定义颜色" }
+                    .clickable(role = Role.Button) { customOpen = true }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(40.dp)
+                        .clip(MochiRoundedRectangle(12.dp))
+                        .background(Color(customArgb))
+                        .border(
+                            if (accent.id == "custom") 2.dp else 1.dp,
+                            if (accent.id == "custom") pal.accentText
+                            else pal.border,
+                            MochiRoundedRectangle(12.dp),
+                        )
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("自定义颜色", color = pal.text, fontSize = 16.sp)
+                    Text(
+                        if (accent.id == "custom") "正在用你选的颜色"
+                        else "自己调一个颜色",
+                        color = pal.muted, fontSize = 13.sp,
+                    )
+                }
+                SdGlyph(SdIcon.CHEVRON, pal.muted, Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(pal, "默认选项") {
             SdSwitchRow(
@@ -140,14 +212,14 @@ internal fun SettingsPane(
                 onCheckedChange = onAutoIntegrityCheckChange,
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(pal, "引导") {
             LinkLikeRow(
                 pal, SdIcon.KEY, "重看引导", "开屏三帧功能叙事",
             ) { onRewatchOnboarding() }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(pal, "存储管理") {
             StorageRow(
@@ -193,7 +265,7 @@ internal fun SettingsPane(
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(pal, "检查更新") {
             StorageRow(pal, "当前版本", versionText)
@@ -208,7 +280,7 @@ internal fun SettingsPane(
                 "https://github.com/kotiyaNH/save-decrypt/releases",
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(pal, "友情链接") {
             LinkRow(
@@ -228,7 +300,7 @@ internal fun SettingsPane(
                 "https://github.com/Jerbvsjhs/NeteaseMcDencrypter",
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(pal, "关于") {
             Text(
@@ -238,9 +310,19 @@ internal fun SettingsPane(
                 color = pal.muted, fontSize = 14.sp, lineHeight = 22.sp,
             )
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
     }
 
+
+    if (customOpen) {
+        CustomColorDialog(
+            pal = pal,
+            initialArgb = customArgb,
+            initialId = accent.id,
+            onApply = onAccentChange,
+            onClose = { customOpen = false },
+        )
+    }
     if (confirmCleanup) {
         SdDialog(
             pal = pal,
@@ -276,6 +358,144 @@ internal fun SettingsPane(
         ) {
             Text(result, color = pal.muted, fontSize = 14.sp)
         }
+    }
+}
+
+
+/** 外观色块：圆角方块不用圆点，选中描边加勾。 */
+@Composable
+private fun AccentSwatch(
+    pal: SdPalette,
+    name: String,
+    color: Color,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    val scale by animateFloatAsState(
+        if (selected) 1.08f else 1f, sdSpringFloat(reduced), label = "swatch",
+    )
+    Column(
+        modifier.heightIn(min = 72.dp)
+            .semantics { contentDescription = name }
+            .clickable(role = Role.RadioButton) { onClick() }
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(44.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(MochiRoundedRectangle(12.dp))
+                .background(color)
+                .border(
+                    if (selected) 2.dp else 1.dp,
+                    if (selected) pal.accentText else pal.border,
+                    MochiRoundedRectangle(12.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                SdGlyph(SdIcon.CHECK, Color.White, Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            name,
+            color = if (selected) pal.accentText else pal.muted,
+            fontSize = 12.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 自定义颜色：HSV 三滑杆，拖动即时生效，取消恢复进来前的颜色。 */
+@Composable
+private fun CustomColorDialog(
+    pal: SdPalette,
+    initialArgb: Int,
+    initialId: String,
+    onApply: (String, Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    val hsv = remember {
+        FloatArray(3).also {
+            android.graphics.Color.colorToHSV(initialArgb, it)
+        }
+    }
+    var hue by remember { mutableFloatStateOf(hsv[0]) }
+    var saturation by remember { mutableFloatStateOf(hsv[1]) }
+    var value by remember { mutableFloatStateOf(hsv[2]) }
+    val picked = Color.hsv(hue, saturation, value)
+    fun applyPicked(h: Float, s: Float, v: Float) {
+        onApply("custom", Color.hsv(h, s, v).toArgb())
+    }
+    SdDialog(
+        pal = pal,
+        title = "自定义颜色",
+        onDismiss = {
+            onApply(initialId, initialArgb)
+            onClose()
+        },
+        confirmLabel = "用这个颜色",
+        dismissLabel = "取消",
+        onConfirm = {
+            applyPicked(hue, saturation, value)
+            onClose()
+        },
+    ) {
+        Column {
+            Box(
+                Modifier.fillMaxWidth().height(56.dp)
+                    .clip(MochiRoundedRectangle(16.dp))
+                    .background(picked)
+            )
+            Spacer(Modifier.height(8.dp))
+            KeyToothMark(pal)
+            Spacer(Modifier.height(16.dp))
+            HsvSlider(pal, "色相", hue, 0f..360f) {
+                hue = it
+                applyPicked(it, saturation, value)
+            }
+            HsvSlider(pal, "鲜艳程度", saturation, 0f..1f) {
+                saturation = it
+                applyPicked(hue, it, value)
+            }
+            HsvSlider(pal, "明暗", value, 0.15f..1f) {
+                value = it
+                applyPicked(hue, saturation, it)
+            }
+            Text(
+                "文字颜色会自动调到看得清，不用担心太浅。",
+                color = pal.muted, fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HsvSlider(
+    pal: SdPalette,
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = pal.text, fontSize = 14.sp)
+        Spacer(Modifier.width(12.dp))
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.weight(1f)
+                .semantics { contentDescription = label },
+            colors = SliderDefaults.colors(
+                thumbColor = pal.accent,
+                activeTrackColor = pal.line,
+                inactiveTrackColor = pal.border,
+            ),
+        )
     }
 }
 

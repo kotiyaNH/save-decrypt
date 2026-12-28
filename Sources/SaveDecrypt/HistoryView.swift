@@ -131,6 +131,8 @@ struct HistoryListColumn: View {
 // MARK: - 列表本体（手机/iPad 共用）
 
 private struct HistoryList: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var store: RecordStore
     @ObservedObject var session: HistorySession
     /// 手机点行进详情页；iPad 点行在右栏显示详情
@@ -157,12 +159,20 @@ private struct HistoryList: View {
                 } description: {
                     Text("解密过的存档会出现在这里，点进去可以再次保存或分享。")
                 }
+                .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
             } else if filteredRecords.isEmpty {
                 ContentUnavailableView.search(text: session.searchText)
+                    .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
             } else {
                 List {
-                    ForEach(filteredRecords) { record in
+                    ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
                         row(record)
+                            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
+                            .animation(
+                                SDMotion.animation(reduceMotion: reduceMotion)
+                                    .delay(reduceMotion ? 0 : Double(min(index, 8)) * 0.03),
+                                value: filteredRecords.count
+                            )
                     }
                     .onDelete { offsets in
                         // 先收集再确认：逐个删会让下标错位，
@@ -173,8 +183,24 @@ private struct HistoryList: View {
                     .deleteDisabled(session.deleteDisabled)
                 }
                 .listStyle(.insetGrouped)
+                .animation(
+                    SDMotion.animation(reduceMotion: reduceMotion),
+                    value: filteredRecords.map(\.id)
+                )
+                .animation(
+                    SDMotion.animation(reduceMotion: reduceMotion),
+                    value: session.selectedRecordID
+                )
             }
         }
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: store.records.isEmpty
+        )
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: filteredRecords.isEmpty
+        )
         .searchable(text: $session.searchText, prompt: "搜索文件名")
         .scrollContentBackground(.hidden)
         .background(SDTheme.paper.ignoresSafeArea())
@@ -190,14 +216,16 @@ private struct HistoryList: View {
             }
         } else {
             Button {
-                session.selectedRecordID = record.id
+                withSDSpring(reduceMotion: reduceMotion) {
+                    session.selectedRecordID = record.id
+                }
             } label: {
                 rowLabel(record)
             }
             .buttonStyle(.plain)
             .listRowBackground(
                 session.selectedRecordID == record.id
-                    ? SDTheme.selectedFill : SDTheme.card
+                    ? accent.selectedFill : SDTheme.card
             )
             .accessibilityAddTraits(
                 session.selectedRecordID == record.id ? .isSelected : []
@@ -262,6 +290,7 @@ private struct HistoryDeleteConfirm: ViewModifier {
 
 /// 记录详情：转换时间、源文件、结果文件，可再次保存 / 分享。
 struct RecordDetailView: View {
+    @Environment(\.sdAccent) private var accent
     @EnvironmentObject private var store: RecordStore
     @Environment(\.dismiss) private var dismiss
     let record: DecryptRecord
@@ -279,6 +308,8 @@ struct RecordDetailView: View {
     /// 本页是否持有分享闸门计数，保证 begin/end 严格配对
     @State private var shareGateHeld = false
     @State private var showingDeleteConfirm = false
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
     init(record: DecryptRecord, session: HistorySession, dismissAfterDelete: Bool = true) {
@@ -360,7 +391,7 @@ struct RecordDetailView: View {
                         }
                     } label: {
                         Label("保存 / 分享结果文件", systemImage: "square.and.arrow.up")
-                            .foregroundStyle(SDTheme.orangeText)
+                            .foregroundStyle(accent.text)
                     }
                     .disabled(session.deleteDisabled)
                     Text("可以存到「文件」、发给朋友，或直接用 Minecraft 打开导入。")
@@ -395,6 +426,16 @@ struct RecordDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .opacity(reduceMotion || appeared ? 1 : 0)
+        .offset(y: reduceMotion || appeared ? 0 : 16)
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.2) : SDMotion.entrance,
+            value: appeared
+        )
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: verifiedOutputURL != nil
+        )
         .scrollContentBackground(.hidden)
         .background(SDTheme.paper.ignoresSafeArea())
         .navigationTitle("记录详情")
@@ -462,6 +503,7 @@ struct RecordDetailView: View {
         .onAppear {
             session.pageAppeared()
             refreshTick += 1
+            appeared = true
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
