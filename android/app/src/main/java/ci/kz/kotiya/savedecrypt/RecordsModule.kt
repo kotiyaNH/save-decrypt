@@ -30,9 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +46,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -58,14 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-// 记录模块：列表/搜索/编辑多选/详情/删除确认。
+// 记录模块（方案 B）：平铺行/发丝线搜索/编辑多选/详情/删除确认。
 // 删记录保留确认弹窗（FEATURES D15 定口径）。
 
 @Composable
@@ -145,17 +142,21 @@ internal fun RecordsPane(
         Column(
             Modifier.fillMaxSize().imePadding()
                 .padding(horizontal = 24.dp)
-                .padding(top = 16.dp)
+                .padding(
+                    top = 16.dp,
+                    // 计数/删除钮停在贴底底栏上方，不钻玻璃下
+                    bottom = LocalSdBottomInset.current + 12.dp,
+                )
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "记录", color = pal.text, fontSize = 36.sp,
+                    "记录", color = pal.text, fontSize = 44.sp,
                     fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
                 if (history.isNotEmpty()) {
                     Row(
-                        Modifier.heightIn(min = 48.dp).clip(MochiCapsule)
+                        Modifier.heightIn(min = 48.dp)
                             .clickable(role = Role.Button) {
                                 editing = !editing
                                 if (!editing) selectedIds.clear()
@@ -170,31 +171,51 @@ internal fun RecordsPane(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            KeyToothMark(pal)
             Spacer(Modifier.height(16.dp))
-            // 自有派生色搜索框：Mochi 占位字深色下几乎看不见
-            // （night207 真问题 13），且内层语义节点过小。
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                placeholder = { Text("搜索文件名", color = pal.muted) },
-                leadingIcon = {
+            // B 发丝线搜索：无框无底，放大镜+输入+下发丝线，
+            // 占位 muted 对画布 ≥4.75，命中高 56dp。
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     SdGlyph(SdIcon.SEARCH, pal.muted, Modifier.size(20.dp))
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(28.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = pal.accentText,
-                    unfocusedBorderColor = pal.border,
-                    focusedContainerColor = pal.raisedBg,
-                    unfocusedContainerColor = pal.raisedBg,
-                    focusedTextColor = pal.text,
-                    unfocusedTextColor = pal.text,
-                    cursorColor = pal.accentText,
-                ),
-            )
+                    Spacer(Modifier.width(12.dp))
+                    Box(
+                        Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (query.isEmpty()) {
+                            Text("搜索文件名", color = pal.muted, fontSize = 16.sp)
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = pal.text, fontSize = 16.sp,
+                            ),
+                            cursorBrush = SolidColor(pal.accentText),
+                            modifier = Modifier.fillMaxWidth()
+                                .height(48.dp)
+                                .semantics {
+                                    contentDescription = "搜索文件名"
+                                },
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        Box(
+                            Modifier.size(48.dp)
+                                .semantics { contentDescription = "清空搜索" }
+                                .clickable(role = Role.Button) { query = "" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SdGlyph(SdIcon.CLOSE, pal.muted, Modifier.size(18.dp))
+                        }
+                    }
+                }
+                SdDivider(pal)
+            }
             Spacer(Modifier.height(16.dp))
             when {
                 history.isEmpty() -> EmptyState(
@@ -210,20 +231,20 @@ internal fun RecordsPane(
                     }
                     LazyColumn(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            bottom = LocalSdBottomInset.current + 16.dp,
+                            bottom = 16.dp,
                         ),
                     ) {
                         itemsIndexed(filtered, key = { _, it -> it.id }) { index, record ->
                             val checked = selectedIds.contains(record.id)
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .sdStagger(index, "record-${record.id}")
+                            ) {
                             Row(
-                                Modifier.fillMaxWidth().sdStagger(index, "record-${record.id}")
-                                    .clip(MochiRoundedRectangle(16.dp))
-                                    .background(
-                                        if (editing && checked) pal.selBg
-                                        else pal.panelBg
-                                    )
+                                Modifier.fillMaxWidth()
+                                    .heightIn(min = 64.dp)
                                     .semantics {
                                         if (editing) selected = checked
                                         contentDescription =
@@ -241,7 +262,7 @@ internal fun RecordsPane(
                                             detailId = record.id
                                         }
                                     }
-                                    .padding(16.dp),
+                                    .padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (editing) {
@@ -262,14 +283,15 @@ internal fun RecordsPane(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                 }
-                                SdGlyph(
-                                    if (record.succeeded) SdIcon.CHECK
-                                    else SdIcon.ERROR,
-                                    if (record.succeeded) pal.success
-                                    else pal.danger,
-                                    Modifier.size(26.dp),
-                                )
-                                Spacer(Modifier.width(12.dp))
+                                if (editing && checked) {
+                                    Box(
+                                        Modifier.width(3.dp).height(36.dp)
+                                            .background(pal.line)
+                                    )
+                                    Spacer(Modifier.width(9.dp))
+                                } else if (editing) {
+                                    Spacer(Modifier.width(12.dp))
+                                }
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         record.name, color = pal.text,
@@ -284,22 +306,36 @@ internal fun RecordsPane(
                                                 formatSize(record.resultSize)
                                             else "失败") +
                                             " · " +
-                                            timeFormat.format(Date(record.timeMillis)),
-                                        color = pal.muted, fontSize = 13.sp,
-                                        maxLines = 1,
+                                            SimpleDateFormat(
+                                                "HH:mm", Locale.ROOT,
+                                            ).format(Date(record.timeMillis)),
+                                        color = if (record.succeeded) {
+                                            pal.success
+                                        } else {
+                                            pal.danger
+                                        },
+                                        fontSize = 13.sp, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                // 编辑态是勾选不是进详情，不显右箭头
-                                if (!editing) {
-                                    SdGlyph(
-                                        SdIcon.CHEVRON, pal.muted,
-                                        Modifier.size(20.dp),
-                                    )
-                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    SimpleDateFormat(
+                                        "MM-dd", Locale.ROOT,
+                                    ).format(Date(record.timeMillis)),
+                                    color = pal.muted, fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                            SdDivider(pal)
                             }
                         }
                     }
+                    Text(
+                        "共 ${filtered.size} 条", color = pal.muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
                     SdExpand(visible = editing) {
                         Column {
                             Spacer(Modifier.height(12.dp))
@@ -397,7 +433,7 @@ private fun RecordDetail(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(48.dp).clip(MochiCapsule)
+                Modifier.size(48.dp)
                     .semantics { contentDescription = "返回" }
                     .clickable(role = Role.Button) { onBack() },
                 contentAlignment = Alignment.Center,
@@ -412,7 +448,7 @@ private fun RecordDetail(
             )
         }
         Spacer(Modifier.height(gap))
-        SdCard(pal, Modifier.sdStagger(0, "detail-${record.id}")) {
+        SdFlatSection(pal, Modifier.sdStagger(0, "detail-${record.id}")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SdGlyph(
                     if (record.succeeded) SdIcon.CHECK else SdIcon.ERROR,
@@ -442,7 +478,7 @@ private fun RecordDetail(
             }
         }
         Spacer(Modifier.height(gap))
-        SdCard(pal) {
+        SdFlatSection(pal) {
             DetailRow(pal, compact, "处理时间", timeFormat.format(Date(record.timeMillis)))
             DetailRow(pal, compact, "源文件", record.sourceName.ifEmpty { "—" })
             DetailRow(

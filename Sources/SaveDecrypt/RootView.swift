@@ -13,8 +13,8 @@ struct RootView: View {
         var id: String { rawValue }
         var icon: String {
             switch self {
-            case .decrypt: return "lock.open"
-            case .history: return "clock.arrow.circlepath"
+            case .decrypt: return "lock"
+            case .history: return "list.bullet"
             case .settings: return "gearshape"
             }
         }
@@ -34,6 +34,7 @@ struct RootView: View {
     @StateObject private var settingsSession: SettingsSession
 
     @State private var section: AppSection = .decrypt
+    @State private var editMode: EditMode = .inactive
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// 外部文件到达时分享面板/清理确认/设置弹窗开着：先不切页，
     /// 免得把模态面板顶掉，等面板关闭广播到了再切。
@@ -158,38 +159,80 @@ struct RootView: View {
         }
     }
 
-    // MARK: - 手机：系统 TabView
+    // MARK: - 手机：自定义贴底栏（B：发丝线 + 选中短线，零悬浮）
 
+    /// 系统 TabView 无法贴合 B 形态（贴底发丝线+选中短线），
+    /// 改自定义底栏：三页常驻 ZStack 保导航/编辑状态，
+    /// 非当前页关触摸与无障碍；底栏在安全区内、背景延到屏底。
     private var tabShell: some View {
-        TabView(selection: $section) {
-            DecryptView(session: decryptSession)
-                .sdTabTransition(
-                    isActive: section == .decrypt, reduceMotion: reduceMotion
-                )
-                .tabItem {
-                    Label(AppSection.decrypt.rawValue, systemImage: AppSection.decrypt.icon)
-                        .accessibilityIdentifier(AppSection.decrypt.identifier)
-                }
-                .tag(AppSection.decrypt)
-            HistoryView(session: historySession)
-                .sdTabTransition(
-                    isActive: section == .history, reduceMotion: reduceMotion
-                )
-                .tabItem {
-                    Label(AppSection.history.rawValue, systemImage: AppSection.history.icon)
-                        .accessibilityIdentifier(AppSection.history.identifier)
-                }
-                .tag(AppSection.history)
-            SettingsView(session: settingsSession, appearancePreset: $appearancePreset, appearanceCustomHex: $appearanceCustomHex)
-                .sdTabTransition(
-                    isActive: section == .settings, reduceMotion: reduceMotion
-                )
-                .tabItem {
-                    Label(AppSection.settings.rawValue, systemImage: AppSection.settings.icon)
-                        .accessibilityIdentifier(AppSection.settings.identifier)
-                }
-                .tag(AppSection.settings)
+        VStack(spacing: 0) {
+            ZStack {
+                DecryptView(session: decryptSession)
+                    .sdTabTransition(
+                        isActive: section == .decrypt, reduceMotion: reduceMotion
+                    )
+                    .allowsHitTesting(section == .decrypt)
+                    .accessibilityHidden(section != .decrypt)
+                HistoryView(session: historySession)
+                    .sdTabTransition(
+                        isActive: section == .history, reduceMotion: reduceMotion
+                    )
+                    .allowsHitTesting(section == .history)
+                    .accessibilityHidden(section != .history)
+                SettingsView(session: settingsSession, appearancePreset: $appearancePreset, appearanceCustomHex: $appearanceCustomHex)
+                    .sdTabTransition(
+                        isActive: section == .settings, reduceMotion: reduceMotion
+                    )
+                    .allowsHitTesting(section == .settings)
+                    .accessibilityHidden(section != .settings)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            bottomBar
         }
+        .environment(\.editMode, $editMode)
+        .background(accent.paper.ignoresSafeArea())
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 0) {
+            Hairline()
+            HStack(spacing: 0) {
+                ForEach(AppSection.allCases) { item in
+                    bottomBarButton(item)
+                }
+            }
+        }
+        .background(accent.paper.ignoresSafeArea(edges: .bottom))
+    }
+
+    private func bottomBarButton(_ item: AppSection) -> some View {
+        let selected = section == item
+        return Button {
+            withSDSpring(reduceMotion: reduceMotion) { section = item }
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: item.icon)
+                    .font(.body)
+                    .accessibilityHidden(true)
+                Text(item.rawValue)
+                    .font(.caption.weight(selected ? .semibold : .regular))
+            }
+            .foregroundStyle(selected ? accent.ink : accent.muted)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(selected ? accent.line : Color.clear)
+                    .frame(width: 36, height: 3)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.rawValue)
+        .accessibilityIdentifier(item.identifier)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion), value: section
+        )
     }
 
     // MARK: - iPad：NavigationSplitView 三栏
@@ -208,8 +251,9 @@ struct RootView: View {
                                 .foregroundStyle(section == item ? accent.text : accent.ink)
                         }
                         .listRowBackground(
-                            section == item ? accent.selectedFill : accent.card
+                            section == item ? accent.selectedFill : accent.paper
                         )
+                        .listRowSeparatorTint(accent.border)
                         .animation(
                             SDMotion.animation(reduceMotion: reduceMotion),
                             value: section
@@ -222,19 +266,15 @@ struct RootView: View {
                             .font(SDTheme.serifHeadline(24))
                             .foregroundStyle(accent.ink)
                             .textCase(nil)
-                        KeyTeethLine()
-                            .stroke(
-                                accent.line,
-                                style: StrokeStyle(
-                                    lineWidth: 4, lineCap: .butt, lineJoin: .miter
-                                )
-                            )
-                            .frame(height: 24)
-                            .accessibilityHidden(true)
+                        Text(".zip / .mcworld · 本地离线")
+                            .font(.caption)
+                            .foregroundStyle(accent.muted)
+                            .textCase(nil)
                     }
                     .padding(.vertical, SDTheme.Space.tight)
                 }
             }
+            .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(accent.paper.ignoresSafeArea())
             .navigationTitle("")
@@ -285,13 +325,16 @@ struct RootView: View {
                 dismissAfterDelete: false
             )
         } else {
+            SpineLayout {
             ContentUnavailableView {
                 Label("选择一条记录", systemImage: "clock.arrow.circlepath")
             } description: {
                 Text("在左侧列表点一条记录，这里显示转换详情与结果文件。")
                     .foregroundStyle(accent.muted)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(accent.paper.ignoresSafeArea())
+            }
         }
     }
 

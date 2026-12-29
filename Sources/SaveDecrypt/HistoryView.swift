@@ -82,15 +82,15 @@ struct HistoryView: View {
 
     var body: some View {
         NavigationStack {
+            SpineLayout {
             HistoryList(
                 session: session, showsDetailLinks: true,
-                zoomNamespace: recordZoom
+                zoomNamespace: recordZoom, showsHeader: true
             )
-                .navigationTitle("记录")
-                .navigationBarTitleDisplayMode(compactHeight ? .inline : .automatic)
-                .toolbar {
-                    if !filteredRecords.isEmpty { EditButton() }
-                }
+            }
+                .navigationTitle("")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
                 .modifier(HistoryDeleteConfirm(session: session))
                 .onAppear { session.pageAppeared() }
                 .onReceive(NotificationCenter.default.publisher(for: .cleanupConfirmEnded)) { _ in
@@ -122,7 +122,7 @@ struct HistoryListColumn: View {
     }
 
     var body: some View {
-        HistoryList(session: session, showsDetailLinks: false)
+        HistoryList(session: session, showsDetailLinks: false, showsHeader: false)
             .navigationTitle("记录")
             .modifier(HistoryDeleteConfirm(session: session))
             .onAppear { session.pageAppeared() }
@@ -145,6 +145,9 @@ private struct HistoryList: View {
     @ObservedObject var session: HistorySession
     /// 手机点行进详情页；iPad 点行在右栏显示详情
     let showsDetailLinks: Bool
+    /// 手机显 B 大标题+搜索行；iPad 中栏用系统导航标题
+    var showsHeader = false
+    @FocusState private var searchFocused: Bool
     /// 手机 zoom 转场命名空间；iPad 右栏详情不走转场传 nil
     var zoomNamespace: Namespace.ID? = nil
     /// 记录行首次入场逐条上浮。旧写法以 count 为 animation
@@ -165,6 +168,81 @@ private struct HistoryList: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if showsHeader {
+                headerRow
+                if !store.records.isEmpty { searchRow }
+            }
+            listBody
+        }
+        .background(accent.paper.ignoresSafeArea())
+        .frame(maxWidth: compactHeight ? 640 : .infinity)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var headerRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.group) {
+            Text("记录")
+                .font(SDTheme.serifTitle(compactHeight ? 32 : 48))
+                .foregroundStyle(accent.ink)
+            Spacer(minLength: 0)
+            if !filteredRecords.isEmpty {
+                EditButton()
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(accent.text)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+        }
+        .padding(.leading, SDTheme.Space.page)
+        .padding(.trailing, SDTheme.Space.page)
+        .padding(.top, SDTheme.Space.tight)
+    }
+
+    /// 搜索发丝线行：放大镜 + 输入 + 底发丝线，有字时清除钮
+    private var searchRow: some View {
+        HStack(spacing: SDTheme.Space.tight) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(accent.muted)
+                .accessibilityHidden(true)
+            TextField(
+                "搜索文件名", text: $session.searchText,
+                prompt: Text("搜索文件名").foregroundStyle(accent.muted)
+            )
+            .focused($searchFocused)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .accessibilityLabel("搜索文件名")
+            if !session.searchText.isEmpty {
+                Button {
+                    session.searchText = ""
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent.muted)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .frame(minHeight: 48)
+        .padding(.leading, SDTheme.Space.page)
+        .padding(.trailing, SDTheme.Space.tight)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(accent.border)
+                .frame(height: 1)
+                .padding(.leading, SDTheme.Space.page)
+                .padding(.trailing, SDTheme.Space.page)
+        }
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.searchText.isEmpty
+        )
+    }
+
+    private var listBody: some View {
         Group {
             if store.records.isEmpty {
                 ContentUnavailableView {
@@ -181,6 +259,12 @@ private struct HistoryList: View {
                 List {
                     ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
                         row(record)
+                            .listRowInsets(EdgeInsets(
+                                top: 4, leading: SDTheme.Space.page,
+                                bottom: 4, trailing: SDTheme.Space.page
+                            ))
+                            .listRowBackground(accent.paper)
+                            .listRowSeparatorTint(accent.border)
                             .entrance(
                                 rowsAppeared,
                                 delay: Double(min(index, 8)) * 0.03,
@@ -196,7 +280,7 @@ private struct HistoryList: View {
                     }
                     .deleteDisabled(session.deleteDisabled)
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
                 .animation(
                     SDMotion.animation(reduceMotion: reduceMotion),
                     value: filteredRecords.map(\.id)
@@ -222,12 +306,8 @@ private struct HistoryList: View {
                 withAnimation(SDMotion.entrance) { rowsAppeared = true }
             }
         }
-        .searchable(text: $session.searchText, prompt: "搜索文件名")
         .scrollContentBackground(.hidden)
         .background(accent.paper.ignoresSafeArea())
-        // 横屏紧凑：内容限宽 640 居中（iPad regular 不限）
-        .frame(maxWidth: compactHeight ? 640 : .infinity)
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -271,7 +351,7 @@ private struct HistoryList: View {
             .buttonStyle(.plain)
             .listRowBackground(
                 session.selectedRecordID == record.id
-                    ? accent.selectedFill : accent.card
+                    ? accent.selectedFill : accent.paper
             )
             .accessibilityAddTraits(
                 session.selectedRecordID == record.id ? .isSelected : []
@@ -280,30 +360,29 @@ private struct HistoryList: View {
     }
 
     private func rowLabel(_ record: DecryptRecord) -> some View {
-        HStack(spacing: SDTheme.Space.group) {
-            Image(systemName: record.succeeded
-                ? "checkmark.circle.fill"
-                : "exclamationmark.circle.fill")
-                .foregroundStyle(record.succeeded ? accent.success : accent.danger)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.group) {
                 Text(record.outputFileName ?? record.fileName)
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(accent.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text("\(record.sizeText) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption)
+                Spacer(minLength: 0)
+                Text(record.date.formatted(
+                    .dateTime.month(.twoDigits).day(.twoDigits)
+                ))
+                    .font(.subheadline)
+                    .monospacedDigit()
                     .foregroundStyle(accent.muted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
             }
-            Spacer(minLength: 0)
-            StatusChip(
-                text: record.succeeded ? "成功" : "失败",
-                color: record.succeeded ? accent.success : accent.danger
-            )
+            Text("\(record.succeeded ? "成功" : "失败") · \(record.sizeText) · \(record.date.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(record.succeeded ? accent.success : accent.danger)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
         .padding(.vertical, compactHeight ? 2 : SDTheme.Space.hair)
+        .frame(minHeight: 52)
         .accessibilityElement(children: .combine)
     }
 }
@@ -383,11 +462,12 @@ struct RecordDetailView: View {
 
     var body: some View {
         let _ = refreshTick
-        return List {
+        return SpineLayout {
+        List {
             Section {
                 HStack(spacing: SDTheme.Space.group) {
                     Image(systemName: record.succeeded
-                        ? "lock.open.fill" : "exclamationmark.triangle.fill")
+                        ? "lock.open" : "exclamationmark.triangle")
                         .font(.title2)
                         .foregroundStyle(record.succeeded ? accent.success : accent.danger)
                         .accessibilityHidden(true)
@@ -404,7 +484,7 @@ struct RecordDetailView: View {
                 }
                 .padding(.vertical, SDTheme.Space.hair)
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
 
             Section {
                 LabeledContent("转换时间") {
@@ -435,7 +515,7 @@ struct RecordDetailView: View {
             } header: {
                 SDSectionHeader(title: "转换信息")
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
 
             Section {
                 if verifiedOutputURL != nil {
@@ -483,7 +563,7 @@ struct RecordDetailView: View {
             } header: {
                 SDSectionHeader(title: "结果文件")
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
 
             Section {
                 Button(role: .destructive) {
@@ -495,9 +575,9 @@ struct RecordDetailView: View {
                 }
                 .disabled(session.deleteDisabled)
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
         .frame(maxWidth: compactHeight ? 640 : .infinity)
         .frame(maxWidth: .infinity)
         .opacity(reduceMotion || zoomTransition || appeared ? 1 : 0)
@@ -512,6 +592,7 @@ struct RecordDetailView: View {
         )
         .scrollContentBackground(.hidden)
         .background(accent.paper.ignoresSafeArea())
+        }
         .navigationTitle("记录详情")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(

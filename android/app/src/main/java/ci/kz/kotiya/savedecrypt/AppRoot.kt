@@ -1127,17 +1127,13 @@ private fun AppRoot(
             val wide = maxWidth >= 1080.dp && maxHeight >= 600.dp
             val density = LocalDensity.current
             val imeVisible = WindowInsets.ime.getBottom(density) > 0
-            // 底栏占高（状态行+胶囊+边距，大字体同步加大）：内容全幅
-            // 滚到胶囊底下供玻璃采样模糊，滚动末尾按此留白。
+            // B 贴底底栏占高：状态已并入解密页进度下一行，
+            // 悬浮层只剩底栏本身；滚动末尾按此留白。
             val shellMaxWidth = maxWidth
             val shellLandscape = maxWidth > maxHeight
-            // 横屏悬浮层压缩：状态胶囊+紧凑底栏约 104dp，
-            // 竖屏约 132dp（状态胶囊加底后同步加大留白）。
-            val fontExtra =
-                ((density.fontScale - 1f).coerceAtLeast(0f) * 80).dp
-            val bottomInset = if (tablet || imeVisible) 0.dp
-            else if (shellLandscape) 104.dp + fontExtra
-            else 132.dp + fontExtra
+            val bottomInset = sdBottomInsetDp(
+                tablet, imeVisible, shellLandscape, density.fontScale,
+            )
             CompositionLocalProvider(LocalSdBottomInset provides bottomInset) {
                 GlasmioBackdropHost(
                     modifier = Modifier.fillMaxSize(),
@@ -1150,20 +1146,17 @@ private fun AppRoot(
                         GlasmioBackdropProvider(emptyBackdrop()) {
                         Box(Modifier.fillMaxSize().background(pal.appBg)) {
                             if (tablet) {
-                                Row(
-                                    Modifier.fillMaxSize().padding(16.dp),
-                                ) {
-                                    // 左栏在 overlay 玻璃层，这里只留占位
-                                    Spacer(Modifier.width(232.dp))
+                                Row(Modifier.fillMaxSize()) {
+                                    // 左栏平铺在 overlay 层，这里只留占位
+                                    Spacer(Modifier.width(216.dp))
                                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                                        // 平板齿线在左栏右侧另排，不挤内容
+                                        SdSpineScaffold(
+                                            pal, spineStart = 12.dp,
+                                            contentStart = 28.dp,
+                                        ) {
                                             MainPane(showQueue = !(wide && tab == 0))
                                         }
-                                        StatusLine(
-                                            pal, queue, selected, encryptMode, processing,
-                                            picking, cleaning, progressFraction, progressStage,
-                                            autoIntegrityCheck,
-                                        )
                                     }
                                     if (tab == 0 && wide) {
                                         Box(Modifier.width(360.dp).fillMaxHeight()) {
@@ -1176,8 +1169,9 @@ private fun AppRoot(
                                     }
                                 }
                             } else {
-                                // 手机：内容单栏全幅（页边距由各页 24dp 统一，
-                                // 底部不预留，滚到悬浮胶囊底下）；横屏限宽居中。
+                                // 手机：内容单栏（各页页边 24dp + 齿线带），
+                                // 底部滚到贴底底栏玻璃下；横屏限宽 640 居中、
+                                // 齿线贴内容边不挤内容。
                                 Box(
                                     Modifier.align(Alignment.TopCenter)
                                         .widthIn(
@@ -1186,41 +1180,39 @@ private fun AppRoot(
                                         )
                                         .fillMaxSize()
                                 ) {
-                                    MainPane(showQueue = true)
+                                    SdSpineScaffold(
+                                        pal,
+                                        spineStart = if (shellLandscape) {
+                                            4.dp
+                                        } else {
+                                            24.dp
+                                        },
+                                        contentStart = if (shellLandscape) {
+                                            16.dp
+                                        } else {
+                                            32.dp
+                                        },
+                                        bottomReserve = bottomInset,
+                                    ) {
+                                        MainPane(showQueue = true)
+                                    }
                                 }
                             }
                         }
                         }
                     },
                     overlayContent = {
-                        // 玻璃层：只放底栏胶囊/平板栏，采样下方真实内容
+                        // 玻璃层：只放贴底底栏（采样下方真实内容模糊）；
+                        // 平板左栏平铺。状态行已并入解密页，不再悬浮。
                         if (tablet) {
-                            Box(
-                                Modifier.fillMaxHeight().padding(16.dp)
-                            ) {
+                            Box(Modifier.fillMaxHeight()) {
                                 TabletRail(pal, tab, appVersionText) { tab = it }
                             }
                         } else if (!imeVisible) {
-                            Column(
+                            Box(
                                 Modifier.align(Alignment.BottomCenter)
-                                    .widthIn(max = 560.dp)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .padding(
-                                        bottom = if (shellLandscape) 8.dp
-                                        else 12.dp
-                                    )
                             ) {
-                                StatusLine(
-                                    pal, queue, selected, encryptMode, processing,
-                                    picking, cleaning, progressFraction,
-                                    progressStage, autoIntegrityCheck,
-                                )
-                                Spacer(
-                                    Modifier.height(
-                                        if (shellLandscape) 6.dp else 8.dp
-                                    )
-                                )
                                 PhoneBottomNav(
                                     pal, tab, compact = shellLandscape,
                                 ) { tab = it }

@@ -2,8 +2,8 @@ import SwiftUI
 
 /// 开屏引导三帧：选网易存档 / 先扫描再检测损坏 / 处理导出。
 /// 首次只看一遍（外壳用 AppStorage 标记），设置里可重看，
-/// 绝不每次冷启动都放。橙线完全动态游荡只在这里，
-/// 线层不吃触摸，跳过/继续按钮恒可点，不卡首屏。
+/// 绝不每次冷启动都放。B 语言：左竖钥匙齿线脊柱 + 平铺 +
+/// 反色方角主按钮，与三页同一骨架；脊柱不吃触摸。
 struct OnboardingView: View {
     @Environment(\.sdAccent) private var accent
     let onFinish: () -> Void
@@ -32,15 +32,7 @@ struct OnboardingView: View {
     ]
 
     var body: some View {
-        ZStack {
-            accent.paper.ignoresSafeArea()
-            WanderingKeyLines(variant: page)
-                .ignoresSafeArea()
-                .animation(
-                    SDMotion.animation(reduceMotion: reduceMotion),
-                    value: page
-                )
-
+        SpineLayout {
             VStack(alignment: .leading, spacing: 0) {
                 TabView(selection: $page) {
                     ForEach(pages.indices, id: \.self) { index in
@@ -56,7 +48,7 @@ struct OnboardingView: View {
                                 .frame(width: compactHeight ? 44 : 72, height: compactHeight ? 44 : 72)
                                 .accessibilityHidden(true)
                             Text(pages[index].title)
-                                .font(SDTheme.serifTitle(compactHeight ? 28 : 38))
+                                .font(SDTheme.serifTitle(compactHeight ? 30 : 44))
                                 .foregroundStyle(accent.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(pages[index].body)

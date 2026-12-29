@@ -3,28 +3,70 @@ import UIKit
 
 // MARK: - 钥匙齿线（存档解密自己的橙线语言）
 
-/// 静态钥匙齿线：横线下折出钥匙齿，线即钥匙轨迹。
-/// 内容页只作点缀、静止；动态游荡只在开屏引导。
-/// 线头 butt 截断，不带任何圆点。
-struct KeyTeethLine: Shape {
-    var teeth: Int = 2
+/// B 方案左侧竖钥匙齿线脊柱：竖线向右错落折出齿口，
+/// 齿深/齿长逐个不同（钥匙齿错落），主题线条色绘制。
+/// 只作骨架不挡触摸：布局里占独立窄列，本身 hitTesting 关。
+struct KeyTeethSpine: Shape {
+    /// 齿口位置（占高比例）与齿深（占宽比例），错落排布
+    private static let teeth: [(at: Double, depth: Double, length: Double)] = [
+        (0.16, 0.72, 0.030), (0.34, 0.45, 0.020), (0.47, 0.85, 0.038),
+        (0.63, 0.52, 0.024), (0.78, 0.68, 0.032), (0.90, 0.40, 0.018),
+    ]
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        let top = rect.minY + rect.height * 0.25
-        let bottom = rect.minY + rect.height * 0.85
-        let toothWidth: CGFloat = 14
-        let segment = rect.width / CGFloat(teeth + 1)
-        path.move(to: CGPoint(x: rect.minX, y: top))
-        for index in 0..<teeth {
-            let toothX = rect.minX + segment * CGFloat(index + 1) - toothWidth
-            path.addLine(to: CGPoint(x: toothX, y: top))
-            path.addLine(to: CGPoint(x: toothX, y: bottom))
-            path.addLine(to: CGPoint(x: toothX + toothWidth, y: bottom))
-            path.addLine(to: CGPoint(x: toothX + toothWidth, y: top))
+        let spineX = rect.minX + rect.width * 0.18
+        path.move(to: CGPoint(x: spineX, y: rect.minY))
+        for tooth in Self.teeth {
+            let toothY = rect.minY + rect.height * tooth.at
+            let toothBottom = toothY + rect.height * tooth.length
+            let toothX = spineX + rect.width * tooth.depth
+            path.addLine(to: CGPoint(x: spineX, y: toothY))
+            path.addLine(to: CGPoint(x: toothX, y: toothY))
+            path.addLine(to: CGPoint(x: toothX, y: toothBottom))
+            path.addLine(to: CGPoint(x: spineX, y: toothBottom))
         }
-        path.addLine(to: CGPoint(x: rect.maxX, y: top))
+        path.addLine(to: CGPoint(x: spineX, y: rect.maxY))
         return path
+    }
+}
+
+/// 脊柱布局：左窄列齿线 + 右主内容，齿线贯穿整页高。
+/// 横屏紧凑时窄列收窄、内容不挤。iPad 只挂主内容区，
+/// 侧栏/中栏不挂。齿线列不吃触摸、不进无障碍树。
+struct SpineLayout<Content: View>: View {
+    @Environment(\.sdAccent) private var accent
+    @Environment(\.sdCompactHeight) private var compactHeight
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 0) {
+            KeyTeethSpine()
+                .stroke(
+                    accent.line,
+                    style: StrokeStyle(
+                        lineWidth: 3, lineCap: .butt, lineJoin: .miter
+                    )
+                )
+                .frame(width: compactHeight ? 26 : 36)
+                .frame(maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(accent.paper.ignoresSafeArea())
+    }
+}
+
+/// 发丝线：平铺分行用，主题边框色 1pt。
+struct Hairline: View {
+    @Environment(\.sdAccent) private var accent
+    var body: some View {
+        Rectangle()
+            .fill(accent.border)
+            .frame(height: 1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -55,108 +97,23 @@ struct LockArcMark: Shape {
     }
 }
 
-/// 开屏引导的完全动态游荡线：三条橙线持续横穿、摆动、带钥匙齿。
-/// 只在引导页出现；减少动态时静止。不吃触摸、不进无障碍树。
-struct WanderingKeyLines: View {
-    @Environment(\.sdAccent) private var accent
-    var variant: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
+// MARK: - 平铺模块与行
 
-    var body: some View {
-        // 后台/非活跃暂停：看不见不跑（30fps 封顶不变）
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
-            Canvas { context, size in
-                let time = reduceMotion
-                    ? 0
-                    : timeline.date.timeIntervalSinceReferenceDate
-                drawLine(
-                    context: context, size: size, time: time,
-                    phase: Double(variant) * 2.1, amplitude: 0.16,
-                    baseY: 0.34, speed: 0.55, width: 5,
-                    opacity: 1, teeth: true
-                )
-                drawLine(
-                    context: context, size: size, time: time,
-                    phase: Double(variant) * 3.7 + 1.3, amplitude: 0.22,
-                    baseY: 0.58, speed: -0.4, width: 3,
-                    opacity: 0.45, teeth: false
-                )
-                drawLine(
-                    context: context, size: size, time: time,
-                    phase: Double(variant) * 5.3 + 2.6, amplitude: 0.12,
-                    baseY: 0.78, speed: 0.32, width: 2,
-                    opacity: 0.25, teeth: true
-                )
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func drawLine(
-        context: GraphicsContext,
-        size: CGSize,
-        time: TimeInterval,
-        phase: Double,
-        amplitude: Double,
-        baseY: Double,
-        speed: Double,
-        width: CGFloat,
-        opacity: Double,
-        teeth: Bool
-    ) {
-        var path = Path()
-        let steps = 48
-        let drift = sin(time * 0.35 + phase) * 0.08
-        for step in 0...steps {
-            let fraction = Double(step) / Double(steps)
-            let x = (fraction * 1.16 - 0.08) * size.width
-            var y = baseY + drift
-                + sin(fraction * 5.2 + phase + time * speed) * amplitude
-                + sin(fraction * 11.0 - phase - time * speed * 0.7) * amplitude * 0.35
-            // 钥匙齿：在两个位置向下折出齿形，齿随时间沿线游走
-            if teeth {
-                let toothPhase = (fraction * 2 + time * speed * 0.08 + phase)
-                    .truncatingRemainder(dividingBy: 1)
-                if toothPhase > 0.42, toothPhase < 0.5 {
-                    y += 0.09
-                }
-            }
-            let point = CGPoint(x: x, y: y * size.height)
-            if step == 0 {
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
-            }
-        }
-        context.stroke(
-            path,
-            with: .color(accent.line.opacity(opacity)),
-            style: StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .miter)
-        )
-    }
-}
-
-// MARK: - 卡片与行
-
-/// 正文实色卡：玻璃只给承载层，正文不用玻璃叠玻璃。
+/// B 方案平铺模块：砍卡片，只在模块顶压一条发丝线分行，
+/// 内容直接落在画布上。保留 sdCard 调用名免全仓改名。
 struct CardModifier: ViewModifier {
     @Environment(\.sdAccent) private var accent
     @Environment(\.sdCompactHeight) private var compactHeight
 
     func body(content: Content) -> some View {
         content
-            .padding(compactHeight ? SDTheme.Space.group : SDTheme.Space.card)
+            .padding(.vertical, compactHeight ? SDTheme.Space.tight : SDTheme.Space.group)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                accent.card,
-                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(accent.border, lineWidth: 1)
-            )
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(accent.border)
+                    .frame(height: 1)
+            }
     }
 }
 
@@ -188,7 +145,8 @@ extension View {
     }
 }
 
-/// 状态芯片：实色浅底 + 深色字，深浅都保对比。
+/// 状态文字：砍胶囊底，只留状态色文字平铺在行右。
+/// 对比按画布算，派生口径比旧芯片合成底更严，仍 ≥4.75。
 struct StatusChip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
@@ -196,13 +154,10 @@ struct StatusChip: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .foregroundStyle(color)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.14), in: Capsule())
             .contentTransition(.opacity)
             .animation(SDMotion.animation(reduceMotion: reduceMotion), value: text)
             .animation(SDMotion.animation(reduceMotion: reduceMotion), value: color)
@@ -217,9 +172,10 @@ struct SDSectionHeader: View {
 
     var body: some View {
         Text(title)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(accent.muted)
+            .font(SDTheme.serifHeadline(22))
+            .foregroundStyle(accent.ink)
             .textCase(nil)
+            .padding(.top, SDTheme.Space.tight)
     }
 }
 
@@ -247,25 +203,19 @@ struct ModuleTitle: View {
     }
 }
 
-/// 信息行：图标 + 标题/说明 + 右侧芯片，行间发丝线分隔由调用方加。
+/// 信息行：标题/说明左、状态文字右，发丝线分隔由调用方加。
 struct InfoRow: View {
     @Environment(\.sdAccent) private var accent
-    let icon: String
     let title: String
     let detail: String
     var chip: String? = nil
     var chipColor: Color? = nil
 
     var body: some View {
-        HStack(spacing: SDTheme.Space.group) {
-            Image(systemName: icon)
-                .font(.body)
-                .foregroundStyle(accent.text)
-                .frame(width: 28)
-                .accessibilityHidden(true)
+        HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.group) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(accent.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -285,11 +235,15 @@ struct InfoRow: View {
     }
 }
 
-// MARK: - 主操作按钮（原生 Liquid Glass 承载层）
+// MARK: - 主操作按钮（B：黑白反色方角，进内容流零悬浮）
 
+/// 主按钮：ink 底 paper 字（深浅自动反色，对比同 ink/paper
+/// 派生 ≥4.75），方角小圆角，标题左、主题色右箭头。
+/// 禁用时整钮降透明但文字仍可读；命中高 56 ≥44。
 struct PrimaryActionButton: View {
     @Environment(\.sdAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     let title: String
     let systemImage: String?
     let action: () -> Void
@@ -305,20 +259,30 @@ struct PrimaryActionButton: View {
             HStack(spacing: SDTheme.Space.tight) {
                 if let systemImage {
                     Image(systemName: systemImage)
+                        .accessibilityHidden(true)
                 }
                 Text(title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(accent.inverseAccent)
+                    .accessibilityHidden(true)
             }
             .font(.headline)
-            .frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(accent.paper)
+            .padding(.horizontal, SDTheme.Space.page)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(accent.ink, in: RoundedRectangle(cornerRadius: 4))
+            .contentShape(RoundedRectangle(cornerRadius: 4))
+            .opacity(isEnabled ? 1 : 0.45)
         }
-        .buttonStyle(.glassProminent)
-        .controlSize(.large)
-        .tint(accent.buttonFill)
+        .buttonStyle(.plain)
         .contentTransition(.opacity)
         .animation(SDMotion.animation(reduceMotion: reduceMotion), value: title)
         .animation(SDMotion.animation(reduceMotion: reduceMotion), value: accent.lineHex)
+        .animation(SDMotion.animation(reduceMotion: reduceMotion), value: isEnabled)
     }
 }
 

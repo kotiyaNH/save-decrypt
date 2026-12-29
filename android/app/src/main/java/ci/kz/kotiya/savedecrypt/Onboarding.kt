@@ -38,17 +38,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ui.feice.mochi.shape.MochiCapsule
 
 /**
  * 开屏引导三帧功能叙事：选网易存档 → 先扫描再检测损坏 →
  * 解密完成分享 .mcworld。首次只看一遍，设置可重看，绝不每次放。
- * 橙线钥匙齿线完全动态游荡只在这里，内容页停常驻线。
+ * 方案 B 语言：左侧竖齿线脊柱 + 平铺文字 + 反色方角按钮。
  */
 @Composable
 internal fun OnboardingOverlay(
@@ -67,7 +65,11 @@ internal fun OnboardingOverlay(
             .background(pal.appBg)
             .windowInsetsPadding(WindowInsets.safeContent)
     ) {
-        KeyToothLines(dark, pal, dynamic = true)
+        SdSpineScaffold(
+            pal,
+            spineStart = if (shortHeight) 8.dp else 24.dp,
+            contentStart = if (shortHeight) 16.dp else 32.dp,
+        ) {
         Column(
             Modifier.align(Alignment.Center)
                 .widthIn(max = 560.dp)
@@ -102,11 +104,11 @@ internal fun OnboardingOverlay(
                 0 -> {
                     Text(
                         "存档解密", fontFamily = SdOrange.Serif,
-                        fontSize = if (shortHeight) 30.sp else 40.sp, fontWeight = FontWeight.Bold,
+                        fontSize = if (shortHeight) 30.sp else 44.sp, fontWeight = FontWeight.Bold,
                         color = pal.text, modifier = Modifier.sdRise(0),
                     )
                     Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
-                    KeyToothMark(pal, Modifier.sdRise(1))
+                    SdDivider(pal)
                     Spacer(Modifier.height(if (shortHeight) 12.dp else 24.dp))
                     Text(
                         "选一份网易存档", fontFamily = SdOrange.Serif,
@@ -128,7 +130,7 @@ internal fun OnboardingOverlay(
                         color = pal.text, modifier = Modifier.sdRise(0),
                     )
                     Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
-                    KeyToothMark(pal, Modifier.sdRise(1))
+                    SdDivider(pal)
                     Spacer(Modifier.height(if (shortHeight) 12.dp else 24.dp))
                     Text(
                         "加密扫描数清加密、旧版加密与明文，密钥自动反推；" +
@@ -148,7 +150,7 @@ internal fun OnboardingOverlay(
                         color = pal.text, modifier = Modifier.sdRise(0),
                     )
                     Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
-                    KeyToothMark(pal, Modifier.sdRise(1))
+                    SdDivider(pal)
                     Spacer(Modifier.height(if (shortHeight) 12.dp else 24.dp))
                     Text(
                         "结果可保存到指定位置，也可分享导入国际版；" +
@@ -193,7 +195,6 @@ internal fun OnboardingOverlay(
                 ) {
                     Box(
                         Modifier.weight(0.4f).heightIn(min = 48.dp)
-                            .clip(MochiCapsule)
                             .clickable(role = Role.Button) { onDone() },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -216,7 +217,6 @@ internal fun OnboardingOverlay(
                     Spacer(Modifier.height(8.dp))
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clip(MochiCapsule)
                             .clickable(role = Role.Button) { onDone() },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -224,6 +224,7 @@ internal fun OnboardingOverlay(
                     }
                 }
             }
+        }
         }
     }
 }

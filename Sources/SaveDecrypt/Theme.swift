@@ -134,6 +134,9 @@ struct AccentPalette {
     let warningDarkHex: UInt32
     let dangerLightHex: UInt32
     let dangerDarkHex: UInt32
+    /// 反色底（ink）上的主题色图形（主按钮右箭头）：对 ink ≥3:1
+    let inverseAccentLightHex: UInt32
+    let inverseAccentDarkHex: UInt32
 
     var line: Color {
         SDTheme.dynamic(light: lineLightHex, dark: lineDarkHex)
@@ -164,6 +167,12 @@ struct AccentPalette {
     /// 损坏 / 失败
     var danger: Color {
         SDTheme.dynamic(light: dangerLightHex, dark: dangerDarkHex)
+    }
+    /// ink 反色底上的主题色（主按钮箭头），深浅各对 ink ≥3:1
+    var inverseAccent: Color {
+        SDTheme.dynamic(
+            light: inverseAccentLightHex, dark: inverseAccentDarkHex
+        )
     }
 
     /// 派生缓存：RootView body 每次求值都访问色板（environment
@@ -261,6 +270,8 @@ struct AccentPalette {
             )
         }
 
+        let inkL = plainLight(surface(0.50, 0.34, 0.125))
+        let inkD = plainDark(surface(0.45, 0.30, 0.920))
         return AccentPalette(
             lineHex: hex,
             lineLightHex: mixUntilContrast(
@@ -285,8 +296,8 @@ struct AccentPalette {
             cardDarkHex: cardD,
             borderLightHex: borderL,
             borderDarkHex: borderD,
-            inkLightHex: plainLight(surface(0.50, 0.34, 0.125)),
-            inkDarkHex: plainDark(surface(0.45, 0.30, 0.920)),
+            inkLightHex: inkL,
+            inkDarkHex: inkD,
             // muted 也走芯片兜底路径：「未检测/等待」芯片正是
             // muted 字，plain 路径不算芯片合成底，浅黄绿自定义
             // 色下芯片对卡会掉到 4.44（night207 theme-perf 实算）
@@ -297,7 +308,15 @@ struct AccentPalette {
             warningLightHex: textLight(0x895700),
             warningDarkHex: textDark(0xE3B341),
             dangerLightHex: textLight(0xB3261E),
-            dangerDarkHex: textDark(0xF2B8B5)
+            dangerDarkHex: textDark(0xF2B8B5),
+            inverseAccentLightHex: mixUntilContrast(
+                hex, toward: 0xFFFFFF,
+                backgrounds: [inkL], chipBases: [], minimum: 3.0
+            ),
+            inverseAccentDarkHex: mixUntilContrast(
+                hex, toward: 0x000000,
+                backgrounds: [inkD], chipBases: [], minimum: 3.0
+            )
         )
     }
 

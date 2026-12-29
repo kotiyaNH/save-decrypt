@@ -90,8 +90,8 @@ android {
         applicationId = "ci.kz.kotiya.savedecrypt"
         minSdk = 31
         targetSdk = 37
-        versionCode = 15
-        versionName = "2.0.7"
+        versionCode = 16
+        versionName = "2.0.8"
         // 单 APK 只带 arm64：Glasmio native 库四 ABI 全带会多占约 1MB，
         // 目标设备（安卓 12+ 真机）均为 arm64，与地图画导入同口径。
         ndk {

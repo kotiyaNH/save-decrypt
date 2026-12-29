@@ -8,11 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,11 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -50,11 +44,22 @@ import androidx.compose.ui.unit.sp
 import ci.kz.kotiya.savedecrypt.engine.SaveDecryptEngine
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.glass.GlassSurface
-import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.MochiRoundedRectangle
+import androidx.compose.ui.graphics.RectangleShape
 
-// 外壳导航：手机单栏 + 玻璃底栏三页；平板左侧导航栏。
+// 外壳导航（方案 B）：手机单栏 + 贴底平铺底栏三页；平板左侧平铺栏。
 // 手机绝不做多窗口，平板才多栏（队列/详情在解密模块右栏）。
+
+/** 贴底底栏占高（内容滚动末尾留白口径，AppRoot 与验收共用）。 */
+internal fun sdBottomInsetDp(
+    tablet: Boolean,
+    imeVisible: Boolean,
+    landscape: Boolean,
+    fontScale: Float,
+): androidx.compose.ui.unit.Dp {
+    if (tablet || imeVisible) return 0.dp
+    val fontExtra = ((fontScale - 1f).coerceAtLeast(0f) * 80).dp
+    return (if (landscape) 56.dp else 64.dp) + fontExtra
+}
 
 internal val SdTabs = listOf(
     "解密" to SdIcon.LOCK,
@@ -62,7 +67,11 @@ internal val SdTabs = listOf(
     "设置" to SdIcon.SLIDERS,
 )
 
-/** 手机玻璃底栏：悬浮胶囊，选中底块弹簧滑动，只占自身高度不吞触摸。 */
+/**
+ * 手机底栏（B）：贴底平铺、顶部发丝线、选中短线标记，
+ * 图标在上文字在下。保留玻璃模糊承载（overlay 采样真实
+ * 内容），形态方角贴底，不做悬浮胶囊。
+ */
 @Composable
 internal fun PhoneBottomNav(
     pal: SdPalette,
@@ -71,37 +80,20 @@ internal fun PhoneBottomNav(
     onTabChange: (Int) -> Unit,
 ) {
     val reduced = rememberReducedMotion()
-    // 横屏紧凑：胶囊 64→56、格高 56→48，给内容让高度
-    val cellH = if (compact) 48.dp else 56.dp
     GlassSurface(
         modifier = Modifier.fillMaxWidth()
-            .heightIn(min = if (compact) 56.dp else 64.dp)
-            .shadow(12.dp, MochiCapsule),
-        shape = MochiCapsule,
+            .heightIn(min = if (compact) 56.dp else 64.dp),
+        shape = RectangleShape,
         emphasis = GlassEmphasis.Regular,
     ) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().padding(4.dp),
+        Column(
+            Modifier.fillMaxWidth()
+                // 贴底平铺近实底：玻璃模糊保留但不让滚动文字
+                // 透到标签下打架（B 预览为实底）
+                .background(pal.appBg.copy(alpha = 0.88f))
         ) {
-            val density = LocalDensity.current
-            val cellW = (maxWidth - 8.dp) / SdTabs.size
-            val pillX by androidx.compose.animation.core.animateIntOffsetAsState(
-                targetValue = IntOffset(
-                    with(density) { (cellW * tab + 4.dp * tab).roundToPx() }, 0,
-                ),
-                animationSpec = sdSpringOffset(reduced),
-                label = "tabPill",
-            )
-            // 选中底块：弹簧滑到当前页，不硬切
-            Box(
-                Modifier.offset { pillX }
-                    .width(cellW).heightIn(min = cellH)
-                    .clip(MochiCapsule).background(pal.selBg)
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.border))
+            Row(Modifier.fillMaxWidth()) {
                 val haptics = LocalHapticFeedback.current
                 SdTabs.forEachIndexed { i, (label, icon) ->
                     val sel = i == tab
@@ -110,12 +102,16 @@ internal fun PhoneBottomNav(
                         sdSpringFloat(reduced), label = "tabIcon",
                     )
                     val fg by animateColorAsState(
-                        if (sel) pal.accentText else pal.muted,
+                        if (sel) pal.text else pal.muted,
                         sdSpringColor(reduced), label = "tabFg",
                     )
-                    Row(
-                        Modifier.weight(1f).heightIn(min = cellH)
-                            .clip(MochiCapsule)
+                    val mark by animateColorAsState(
+                        if (sel) pal.line else Color.Transparent,
+                        sdSpringColor(reduced), label = "tabMark",
+                    )
+                    Column(
+                        Modifier.weight(1f)
+                            .heightIn(min = if (compact) 55.dp else 63.dp)
                             .semantics {
                                 selected = sel
                                 contentDescription = label
@@ -126,9 +122,14 @@ internal fun PhoneBottomNav(
                                     HapticFeedbackType.TextHandleMove
                                 )
                             },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        // 选中短线：贴发丝线下，弹簧渐显不硬切
+                        Box(
+                            Modifier.width(36.dp).height(3.dp)
+                                .background(mark)
+                        )
+                        Spacer(Modifier.height(4.dp))
                         SdGlyph(
                             icon, fg,
                             Modifier.size(20.dp).graphicsLayer {
@@ -136,10 +137,8 @@ internal fun PhoneBottomNav(
                                 scaleY = iconScale
                             },
                         )
-                        Spacer(Modifier.width(4.dp))
                         Text(
-                            label, fontSize = 14.sp,
-                            color = if (sel) pal.accentText else pal.text,
+                            label, fontSize = 13.sp, color = fg,
                             fontWeight = if (sel) FontWeight.Bold
                             else FontWeight.Normal,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -151,7 +150,7 @@ internal fun PhoneBottomNav(
     }
 }
 
-/** 平板左侧导航栏：玻璃面（overlay 层采样内容模糊）+ 选中底，底部版本号。 */
+/** 平板左侧导航栏（B）：平铺画布、右侧发丝线、选中短线，底部版本号。 */
 @Composable
 internal fun TabletRail(
     pal: SdPalette,
@@ -159,67 +158,70 @@ internal fun TabletRail(
     appVersionText: String,
     onTabChange: (Int) -> Unit,
 ) {
-    GlassSurface(
-        modifier = Modifier.width(216.dp).fillMaxHeight()
-            .shadow(12.dp, MochiRoundedRectangle(24.dp)),
-        shape = MochiRoundedRectangle(24.dp),
-        emphasis = GlassEmphasis.Regular,
+    Row(
+        Modifier.width(216.dp).fillMaxHeight().background(pal.appBg)
     ) {
-    Column(
-        Modifier.fillMaxHeight().padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIconImage(36.dp, Modifier.size(36.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "存档解密", color = pal.text, fontSize = 20.sp,
-                fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        KeyToothMark(pal)
-        Spacer(Modifier.height(20.dp))
-        SdTabs.forEachIndexed { index, (label, icon) ->
-            val active = tab == index
-            val reduced = rememberReducedMotion()
-            val bg by animateColorAsState(
-                if (active) pal.selBg else Color.Transparent,
-                sdSpringColor(reduced), label = "railBg",
-            )
-            val iconScale by animateFloatAsState(
-                if (active) 1.1f else 1f, sdSpringFloat(reduced),
-                label = "railIcon",
-            )
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    .clip(MochiRoundedRectangle(16.dp)).background(bg)
-                    .semantics {
-                        selected = active
-                        contentDescription = label
-                    }
-                    .clickable(role = Role.Tab) { onTabChange(index) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SdGlyph(
-                    icon, if (active) pal.accentText else pal.muted,
-                    Modifier.size(22.dp).graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
-                )
+        Column(
+            Modifier.weight(1f).fillMaxHeight().padding(20.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIconImage(36.dp, Modifier.size(36.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    label, fontSize = 16.sp,
-                    color = if (active) pal.accentText else pal.text,
-                    fontWeight = FontWeight.Bold,
+                    "存档解密", color = pal.text, fontSize = 20.sp,
+                    fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(32.dp))
+            SdTabs.forEachIndexed { index, (label, icon) ->
+                val active = tab == index
+                val reduced = rememberReducedMotion()
+                val mark by animateColorAsState(
+                    if (active) pal.line else Color.Transparent,
+                    sdSpringColor(reduced), label = "railMark",
+                )
+                val iconScale by animateFloatAsState(
+                    if (active) 1.1f else 1f, sdSpringFloat(reduced),
+                    label = "railIcon",
+                )
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .semantics {
+                            selected = active
+                            contentDescription = label
+                        }
+                        .clickable(role = Role.Tab) { onTabChange(index) }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.width(3.dp).height(28.dp)
+                            .background(mark)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    SdGlyph(
+                        icon, if (active) pal.text else pal.muted,
+                        Modifier.size(22.dp).graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        },
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        label, fontSize = 16.sp,
+                        color = if (active) pal.text else pal.muted,
+                        fontWeight = if (active) FontWeight.Bold
+                        else FontWeight.Normal,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Text("v$appVersionText 安卓", color = pal.muted, fontSize = 13.sp)
         }
-        Spacer(Modifier.weight(1f))
-        Text("v$appVersionText 安卓", color = pal.muted, fontSize = 13.sp)
-    }
+        Box(
+            Modifier.width(1.dp).fillMaxHeight().background(pal.border)
+        )
     }
 }
 
@@ -274,18 +276,14 @@ internal fun StatusLine(
         report.verdict == SaveDecryptEngine.Verdict.OLD_ENCRYPTED -> pal.warnText
         else -> pal.danger
     }
-    // 实底胶囊承载：此前无底悬浮压滚动内容，文字互相打架
-    // （night207 真问题 1）。大字体三段自动换行不截断。
+    // B：状态并入进度下一行平铺，不再悬浮胶囊。
+    // 大字体三段自动换行不截断。
     FlowRow(
         Modifier.fillMaxWidth()
-            .shadow(6.dp, MochiCapsule)
-            .clip(MochiCapsule)
-            .background(pal.panelBg)
-            .border(1.dp, pal.border, MochiCapsule)
             .semantics {
                 contentDescription = "$stateText，$queueText，$integrityText"
             }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

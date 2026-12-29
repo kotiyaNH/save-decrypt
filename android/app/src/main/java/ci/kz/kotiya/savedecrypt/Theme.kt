@@ -33,8 +33,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -43,7 +47,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,19 +78,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
-import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import ui.feice.mochi.basic.MochiSurface
-import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import kotlinx.coroutines.delay
-import kotlin.math.sin
 
-// 橙线钥匙齿线主题层：Mochi 管正文实色卡/列表/G2 圆角，
-// Glasmio 管玻璃按钮/底栏/分段/开关。内容页实底，玻璃只给承载层。
+// 方案 B 钥匙齿线主题层（2.0.8）：左侧竖齿线脊柱贯穿三页，
+// 内容平铺画布、发丝线分行，砍卡片/胶囊套娃；玻璃只留贴底
+// 底栏承载层，页内控件一律实底/平铺（空 backdrop 防自采样）。
 
-/** 手机悬浮底栏占高：页面滚动内容全幅滚到胶囊底下（玻璃才有内容可模糊），
- *  滚动末尾用此值留白保证最后一项能滚出胶囊上方。平板为 0。 */
+/** 手机贴底底栏占高：滚动末尾按此留白，最后一项能滚出底栏上方。
+ *  平板为 0（左侧栏不占底）。 */
 internal val LocalSdBottomInset = compositionLocalOf { 0.dp }
 
 internal object SdOrange {
@@ -522,115 +522,67 @@ internal fun SdExpand(
 }
 
 /**
- * 钥匙齿线：橙线带齿形穿过画面，线即钥匙轨迹。
- * dynamic=true 只用于开屏引导（多线完全动态游荡、横穿打圈）；
- * 内容页只用静态小段作点缀。无圆点、线头平切，不吞触摸。
+ * 方案 B 脊柱：左侧竖钥匙齿线，主题线条色，齿口向右错落。
+ * 纯装饰：清语义、不挂任何指针输入，永不挡触摸；齿形只在
+ * 左侧留白带内（内容左内边距由 SdSpineScaffold 保证）。
  */
 @Composable
-internal fun KeyToothLines(
-    dark: Boolean,
-    pal: SdPalette,
-    modifier: Modifier = Modifier,
-    dynamic: Boolean = false,
-) {
-    val reduced = rememberReducedMotion()
-    var phase by remember { mutableStateOf(1.7f) }
-    LaunchedEffect(dynamic, reduced) {
-        if (dynamic && !reduced) {
-            // 封 30fps：帧间隔不足 33ms 不推进相位（不重组重绘），
-            // 与 iOS TimelineView 1/30 同口径；减少动态时整段不跑。
-            var last = withFrameMillis { it }
-            while (true) {
-                // 先睡满一帧再等 vsync：唤醒 30 次/秒而非每帧 120 次
-                delay(33L)
-                val now = withFrameMillis { it }
-                phase += (now - last) / 24000f * (Math.PI * 2).toFloat()
-                last = now
-            }
-        }
-    }
-    Canvas(modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        // 两根线：粗线带钥匙齿，细线陪跑；控制点李萨如游走
-        // 线只作背景游荡：alpha 压低不穿正文抢读（此前 0.95 粗线
-        // 直接压标题/正文，night207 真问题 5）。
-        val specs = listOf(
-            Triple(2.4f, 0.38f, 0f),
-            Triple(1.3f, 0.26f, 2.3f),
+internal fun SdKeySpine(pal: SdPalette, modifier: Modifier = Modifier) {
+    Canvas(
+        modifier.width(20.dp).fillMaxHeight().clearAndSetSemantics {}
+    ) {
+        val x = 2.dp.toPx()
+        val toothW = 13.dp.toPx()
+        val toothH = 20.dp.toPx()
+        val period = 360.dp.toPx()
+        // 齿口在周期内错落：位置与齿宽各不相同，不等距排布
+        val teeth = listOf(
+            0.34f to 1.0f, 0.62f to 0.78f, 0.88f to 1.0f,
         )
-        specs.forEachIndexed { lineIndex, (widthDp, alpha, seed) ->
-            val speed = if (lineIndex == 0) 1f else 1.37f
-            val t = phase * speed + seed
-            val pts = Array(9) { i ->
-                val fi = i / 8f
-                val bx = fi
-                val by = 0.14f + fi * 0.72f
-                val x = bx + 0.42f * sin(t * 1.31f + i * 1.93f) *
-                    sin(t * 0.47f + i * 0.71f)
-                val y = by + 0.32f * sin(t * 1.73f + i * 2.41f) *
-                    sin(t * 0.59f + i * 1.13f)
-                Offset(x * w, y * h)
+        val path = Path()
+        path.moveTo(x, 0f)
+        var base = 0f
+        while (base < size.height) {
+            for ((frac, wScale) in teeth) {
+                val y = base + period * frac
+                if (y > size.height) break
+                path.lineTo(x, y)
+                path.lineTo(x + toothW * wScale, y)
+                path.lineTo(x + toothW * wScale, y + toothH)
+                path.lineTo(x, y + toothH)
             }
-            val path = Path()
-            path.moveTo(pts[0].x, pts[0].y)
-            for (i in 1 until pts.size) {
-                val prev = pts[i - 1]
-                val cur = pts[i]
-                val mid = Offset((prev.x + cur.x) / 2f, (prev.y + cur.y) / 2f)
-                path.quadraticBezierTo(prev.x, prev.y, mid.x, mid.y)
-            }
-            path.lineTo(pts.last().x, pts.last().y)
-            val color = if (lineIndex == 0) pal.line else pal.lineSoft
-            drawPath(
-                path, color = color,
-                style = Stroke(width = widthDp.dp.toPx(), cap = StrokeCap.Butt),
-                alpha = alpha,
-            )
-            // 钥匙齿：沿粗线下折三段短齿，齿形朝下
-            if (lineIndex == 0) {
-                listOf(2, 4, 6).forEach { i ->
-                    val p = pts[i]
-                    val tooth = 15.dp.toPx()
-                    val toothPath = Path().apply {
-                        moveTo(p.x, p.y)
-                        lineTo(p.x, p.y + tooth)
-                        lineTo(p.x + tooth * 0.55f, p.y + tooth)
-                    }
-                    drawPath(
-                        toothPath, color = pal.line,
-                        style = Stroke(
-                            width = widthDp.dp.toPx(), cap = StrokeCap.Butt,
-                        ),
-                        alpha = alpha,
-                    )
-                }
-            }
+            base += period
         }
-    }
-}
-
-/** 静态钥匙齿小段：内容页点缀，穿过标题下方，不常驻动画。 */
-@Composable
-internal fun KeyToothMark(pal: SdPalette, modifier: Modifier = Modifier) {
-    Canvas(modifier.fillMaxWidth().height(16.dp)) {
-        val y = size.height / 2f
-        val w = size.width
-        val path = Path().apply {
-            moveTo(0f, y)
-            lineTo(w * 0.42f, y)
-            lineTo(w * 0.42f, y + 8.dp.toPx())
-            lineTo(w * 0.52f, y + 8.dp.toPx())
-            lineTo(w * 0.52f, y)
-            lineTo(w * 0.68f, y)
-            lineTo(w * 0.68f, y + 8.dp.toPx())
-            lineTo(w * 0.78f, y + 8.dp.toPx())
-            lineTo(w * 0.78f, y)
-            lineTo(w, y)
-        }
+        path.lineTo(x, size.height)
         drawPath(
             path, color = pal.line,
             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Butt),
+        )
+    }
+}
+
+/**
+ * 齿线脊柱脚手架：内容右移让出齿线带，齿线贴左贯穿全高。
+ * 手机竖屏齿线在页边、内容总左距约 56dp（与 B 预览一致）；
+ * 横屏齿线贴内容边不挤内容；平板在左栏右侧另排。
+ * bottomReserve 让齿线停在贴底底栏发丝线处，不钻到玻璃下。
+ */
+@Composable
+internal fun SdSpineScaffold(
+    pal: SdPalette,
+    spineStart: Dp,
+    contentStart: Dp,
+    bottomReserve: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize().padding(start = contentStart)
+        ) { content() }
+        SdKeySpine(
+            pal,
+            Modifier.align(Alignment.TopStart)
+                .padding(start = spineStart, bottom = bottomReserve),
         )
     }
 }
@@ -905,58 +857,44 @@ internal fun AppIconImage(size: Dp, modifier: Modifier = Modifier) {
     )
 }
 
-/** 正文实色卡：MochiSurface + G2 圆角，内容区不做玻璃。 */
+/**
+ * 平铺区块（原卡片位）：无底无框无圆角，内容直接落在画布上，
+ * 靠发丝线与间距分行。保留弹簧高度动画（展开/收起不跳）。
+ */
 @Composable
-internal fun SdCard(
+internal fun SdFlatSection(
     pal: SdPalette,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduced = rememberReducedMotion()
-    MochiSurface(
-        modifier = modifier.fillMaxWidth().animateContentSize(
+    Column(
+        modifier.fillMaxWidth().animateContentSize(
             if (reduced) tween(160) else spring(
                 dampingRatio = SD_SPRING_DAMPING,
                 stiffness = SD_SPRING_STIFFNESS,
             )
         ),
-        shape = MochiRoundedRectangle(24.dp),
-        color = pal.panelBg,
-        contentColor = pal.text,
-    ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .border(1.dp, pal.border, MochiRoundedRectangle(24.dp))
-                .padding(16.dp),
-            content = content,
-        )
-    }
+        content = content,
+    )
 }
 
+/** 状态字：平铺纯文字（砍芯片胶囊），颜色派生对画布 ≥4.75。 */
 @Composable
 internal fun SdChip(text: String, color: Color, pal: SdPalette) {
     val reduced = rememberReducedMotion()
-    val bg by animateColorAsState(
-        color.copy(alpha = 0.14f), sdSpringColor(reduced), label = "chipBg",
+    val fg by animateColorAsState(color, sdSpringColor(reduced), label = "chipFg")
+    Text(
+        text, color = fg, fontSize = 13.sp,
+        fontWeight = FontWeight.Bold, maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
-    Box(
-        Modifier.clip(MochiCapsule).background(bg)
-            .border(1.dp, color.copy(alpha = 0.45f), MochiCapsule)
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text, color = color, fontSize = 12.sp,
-            fontWeight = FontWeight.Bold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 /**
- * 主按钮实底派生色：此前 Glasmio prominent 在页内采空 backdrop，
- * 禁用态变中灰+白字 72% 对比约 3.4（night207 真问题 14）。
- * 实底 deep 白字 ≥4.85；禁用 raised 底 + muted 字 ≥4.75，
- * 一眼禁用且读得清。
+ * 主按钮（B）：进内容流的黑白反色方角（小圆角 6dp），
+ * 文字左、右箭头。底 = 文字墨色、字 = 画布色，两者派生
+ * 对比 ≥4.75（深浅自动反色）；禁用 raised 底 + muted 字。
  */
 @Composable
 internal fun SdPrimaryButton(
@@ -969,34 +907,34 @@ internal fun SdPrimaryButton(
 ) {
     val reduced = rememberReducedMotion()
     val bg by animateColorAsState(
-        if (enabled) pal.accent else pal.raisedBg,
+        if (enabled) pal.text else pal.raisedBg,
         sdSpringColor(reduced), label = "primaryBg",
     )
-    Box(
+    val fg = if (enabled) pal.appBg else pal.muted
+    Row(
         modifier.heightIn(min = minHeight)
-            .shadow(if (enabled) 4.dp else 0.dp, MochiCapsule)
-            .clip(MochiCapsule)
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
-            .border(1.dp, if (enabled) pal.accent else pal.border, MochiCapsule)
             .clickable(enabled = enabled, role = Role.Button) { onClick() }
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            color = if (enabled) Color.White else pal.muted,
-            maxLines = 1,
+            color = fg, maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "→", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+            color = fg, maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }
 
-/**
- * 页内次按钮实底派生色：此前 Glasmio Regular 在页内采空
- * backdrop 恒渲染中灰（约 RGB133）、与主题无关像禁用态
- * （night207 真问题 2）。改 raised 实底 + 派生边框，
- * 七预设/深浅都随主题；danger 时文字走 danger 派生色。
- */
+/** 次按钮（B）：透明底发丝线方角，不做胶囊；danger 红字。 */
 @Composable
 internal fun SdGhostButton(
     label: String,
@@ -1006,17 +944,12 @@ internal fun SdGhostButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val reduced = rememberReducedMotion()
-    val bg by animateColorAsState(
-        pal.raisedBg, sdSpringColor(reduced), label = "ghostBg",
-    )
     Box(
         modifier.heightIn(min = 48.dp)
-            .clip(MochiCapsule)
-            .background(bg)
-            .border(1.dp, pal.controlBorder, MochiCapsule)
+            .clip(RoundedCornerShape(6.dp))
+            .border(1.dp, pal.controlBorder, RoundedCornerShape(6.dp))
             .clickable(enabled = enabled, role = Role.Button) { onClick() }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1032,24 +965,58 @@ internal fun SdGhostButton(
     }
 }
 
-/** 分段：Glasmio 玻璃分段透镜，禁用时盖一层吞触摸并降透明。 */
+/**
+ * 模式大字文字页签（B）：解密/加密衬线大字，选中主题文字色
+ * + 下方短线，命中高 56dp；禁用吞触摸并降透明。
+ */
 @Composable
 internal fun SdSegmented(
+    pal: SdPalette,
     options: List<String>,
     selected: Int,
     enabled: Boolean,
     onSelect: (Int) -> Unit,
 ) {
+    val reduced = rememberReducedMotion()
     Box(Modifier.fillMaxWidth()) {
-        GlasmioSegmentedControl(
-            items = options.mapIndexed { i, text -> i to text },
-            selected = selected,
-            onSelected = onSelect,
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            Modifier.fillMaxWidth()
                 .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
-            // 库内选项比传入高度矮 4dp：传 52 命中才达 48
-            height = 52.dp,
-        )
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+        ) {
+            options.forEachIndexed { i, text ->
+                val sel = i == selected
+                val fg by animateColorAsState(
+                    if (sel) pal.accentText else pal.muted,
+                    sdSpringColor(reduced), label = "modeTabFg",
+                )
+                val mark by animateColorAsState(
+                    if (sel) pal.line else Color.Transparent,
+                    sdSpringColor(reduced), label = "modeTabMark",
+                )
+                Column(
+                    Modifier.heightIn(min = 56.dp)
+                        .semantics {
+                            this.selected = sel
+                            contentDescription = text
+                        }
+                        .clickable(enabled = enabled, role = Role.Tab) {
+                            onSelect(i)
+                        }
+                        .padding(vertical = 4.dp),
+                ) {
+                    Text(
+                        text, color = fg, fontSize = 27.sp,
+                        fontFamily = SdOrange.Serif,
+                        fontWeight = if (sel) FontWeight.Bold
+                        else FontWeight.Normal,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.width(36.dp).height(3.dp).background(mark))
+                }
+            }
+        }
         if (!enabled) {
             Box(
                 Modifier.matchParentSize().sdSwallowTouch()
@@ -1062,7 +1029,11 @@ internal fun SdSegmented(
     }
 }
 
-/** 开关行：整行可点，Glasmio 开关透镜，禁用吞触摸。 */
+/**
+ * 开关行（B）：整行可点，原生 Material Switch 保可用性，
+ * 轨道走主题派生色（开 = deep 主题色、白钮对比 ≥4.85；
+ * 关 = raised 底 + muted 钮），不用「开/关」字。
+ */
 @Composable
 internal fun SdSwitchRow(
     pal: SdPalette,
@@ -1085,34 +1056,37 @@ internal fun SdSwitchRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SdGlyph(icon, pal.accentText, Modifier.size(24.dp))
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                title, color = pal.text, fontSize = 16.sp, maxLines = 2,
+                title, color = if (enabled) pal.text else pal.muted,
+                fontSize = 16.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
                 Text(subtitle, color = pal.muted, fontSize = 12.sp)
             }
         }
-        Box {
-            GlasmioSwitch(
-                checked = checked,
-                onCheckedChange = { if (enabled) onCheckedChange(it) },
-                onTintColor = pal.accent,
-                // 整行已是 Switch 语义，内层开关清语义防读屏重复聚焦小节点
-                modifier = Modifier
-                    .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-                    .clearAndSetSemantics {},
-            )
-            if (!enabled) {
-                Box(
-                    Modifier.matchParentSize().sdSwallowTouch()
-                        .semantics { disabled() }
-                )
-            }
-        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = { if (enabled) onCheckedChange(it) },
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = pal.accent,
+                checkedBorderColor = pal.accent,
+                uncheckedThumbColor = pal.muted,
+                uncheckedTrackColor = pal.raisedBg,
+                uncheckedBorderColor = pal.controlBorder,
+                disabledCheckedThumbColor = Color.White,
+                disabledCheckedTrackColor = pal.muted,
+                disabledUncheckedThumbColor = pal.muted,
+                disabledUncheckedTrackColor = pal.raisedBg,
+                disabledUncheckedBorderColor = pal.border,
+            ),
+            // 整行已是 Switch 语义，内层开关清语义防读屏重复聚焦
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
 
@@ -1121,15 +1095,16 @@ internal fun SdDivider(pal: SdPalette) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(pal.border))
 }
 
+/** 区块标题（B）：衬线大字，不做小字标签。 */
 @Composable
 internal fun SdSectionTitle(text: String, pal: SdPalette) {
     Text(
-        text, color = pal.muted, fontSize = 13.sp,
-        fontWeight = FontWeight.Bold,
+        text, color = pal.text, fontSize = 22.sp,
+        fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
     )
 }
 
-/** 对话框：Mochi 实色卡承载，按钮走 Glasmio 玻璃。 */
+/** 对话框：实色承载层小圆角 6dp，按钮走 B 方角。 */
 @Composable
 internal fun SdDialog(
     pal: SdPalette,
@@ -1169,7 +1144,7 @@ internal fun SdDialog(
                     scaleY = s
                     translationY = (1f - enter.value) * 24f
                 },
-            shape = MochiRoundedRectangle(28.dp),
+            shape = MochiRoundedRectangle(6.dp),
             color = pal.panelBg,
             contentColor = pal.text,
         ) {

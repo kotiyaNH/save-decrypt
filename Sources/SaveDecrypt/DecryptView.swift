@@ -20,6 +20,7 @@ struct DecryptView: View {
 
     var body: some View {
         NavigationStack {
+            SpineLayout {
             ScrollView {
                 VStack(spacing: compactHeight ? SDTheme.Space.tight : SDTheme.Space.card) {
                     DecryptHeader(session: session)
@@ -42,6 +43,8 @@ struct DecryptView: View {
                         OptionsModule(session: session, options: options)
                             .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                     }
+                    MainActionRow(session: session)
+                        .entrance(appeared, delay: 0.28, reduceMotion: reduceMotion)
                     FooterNote()
                         .entrance(appeared, delay: 0.32, reduceMotion: reduceMotion)
                 }
@@ -59,14 +62,13 @@ struct DecryptView: View {
                 )
                 .frame(maxWidth: compactHeight ? 640 : 760)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
+                .padding(.leading, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
+                .padding(.trailing, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
                 .padding(.top, compactHeight ? SDTheme.Space.hair : SDTheme.Space.tight)
                 .padding(.bottom, compactHeight ? SDTheme.Space.group : SDTheme.Space.page)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(accent.paper.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) {
-                ActionBar(session: session)
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -106,12 +108,18 @@ struct DecryptQueueColumn: View {
                 Button {
                     session.showingImporter = true
                 } label: {
-                    Label("选择存档文件", systemImage: "folder.badge.plus")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                    HStack {
+                        Label("选择存档文件", systemImage: "folder.badge.plus")
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.right")
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(accent.text)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+                    .overlay(alignment: .bottom) { Hairline() }
                 }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .tint(accent.text)
+                .buttonStyle(.plain)
                 .disabled(session.pickDisabled)
                 .accessibilityLabel("选择存档文件")
 
@@ -165,6 +173,7 @@ struct DecryptDetailColumn: View {
     }
 
     var body: some View {
+        SpineLayout {
         ScrollView {
             VStack(spacing: SDTheme.Space.card) {
                 DecryptHeader(session: session)
@@ -181,6 +190,7 @@ struct DecryptDetailColumn: View {
                     OptionsModule(session: session, options: options)
                         .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                 }
+                MainActionRow(session: session)
                 FooterNote()
             }
             .animation(
@@ -199,8 +209,6 @@ struct DecryptDetailColumn: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(accent.paper.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
-            ActionBar(session: session)
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -295,71 +303,87 @@ private struct DecryptHeader: View {
     @ObservedObject var session: DecryptSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compactHeight ? SDTheme.Space.hair : SDTheme.Space.tight) {
-            HStack(alignment: .top, spacing: SDTheme.Space.group) {
-                VStack(alignment: .leading, spacing: SDTheme.Space.hair) {
-                    Text("网易 MINECRAFT")
-                        .font(.caption.weight(.semibold))
-                        .tracking(4)
-                        .foregroundStyle(accent.text)
-                    Text(session.mode.rawValue)
-                        .font(SDTheme.serifTitle(compactHeight ? 30 : 44))
-                        .contentTransition(.opacity)
-                        .animation(
-                            SDMotion.animation(reduceMotion: reduceMotion),
-                            value: session.mode
-                        )
-                        .foregroundStyle(accent.ink)
-                        .accessibilityIdentifier("homeRoot")
-                    Text(session.mode == .decrypt
-                        ? "选择网易版存档 .zip / .mcworld，全程在本机处理"
-                        : "选择国际版存档 .mcworld / .zip，加密其中的 db 数据库文件")
-                        .font(.subheadline)
-                        .foregroundStyle(accent.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Button {
-                    session.showingImporter = true
-                } label: {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.title3)
-                        .foregroundStyle(accent.text)
-                        .frame(width: 48, height: 48)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.glass)
-                .disabled(session.pickDisabled)
-                .accessibilityLabel("选择存档文件")
+        HStack(alignment: .top, spacing: SDTheme.Space.group) {
+            VStack(alignment: .leading, spacing: SDTheme.Space.hair) {
+                Text(session.mode.rawValue)
+                    .font(SDTheme.serifTitle(compactHeight ? 32 : 48))
+                    .contentTransition(.opacity)
+                    .animation(
+                        SDMotion.animation(reduceMotion: reduceMotion),
+                        value: session.mode
+                    )
+                    .foregroundStyle(accent.ink)
+                    .accessibilityIdentifier("homeRoot")
+                Text(session.mode == .decrypt
+                    ? ".zip / .mcworld · 本地离线"
+                    : ".mcworld / .zip · 本地离线")
+                    .font(.subheadline)
+                    .foregroundStyle(accent.muted)
+                Text(session.mode == .decrypt
+                    ? "选择网易版存档，全程在本机处理"
+                    : "选择国际版存档，加密其中的 db 数据库文件")
+                    .font(.caption)
+                    .foregroundStyle(accent.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            KeyTeethLine()
-                .stroke(
-                    accent.line,
-                    style: StrokeStyle(lineWidth: 4, lineCap: .butt, lineJoin: .miter)
-                )
-                .frame(height: compactHeight ? 16 : 28)
-                .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Button {
+                session.showingImporter = true
+            } label: {
+                Image(systemName: "folder")
+                    .font(.title3)
+                    .foregroundStyle(accent.text)
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(session.pickDisabled)
+            .accessibilityLabel("选择存档文件")
         }
     }
 }
 
 private struct ModePicker: View {
+    @Environment(\.sdAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.sdCompactHeight) private var compactHeight
     @ObservedObject var session: DecryptSession
 
     var body: some View {
-        Picker("模式", selection: session.modeBinding) {
+        HStack(spacing: SDTheme.Space.page) {
             ForEach(DecryptSession.Mode.allCases, id: \.self) { item in
-                Text(item.rawValue).tag(item)
+                modeTab(item)
             }
+            Spacer(minLength: 0)
         }
-        .pickerStyle(.segmented)
-        .controlSize(.large)
+        .disabled(session.modePickerDisabled)
+        .accessibilityLabel("处理模式")
+    }
+
+    private func modeTab(_ item: DecryptSession.Mode) -> some View {
+        let selected = session.mode == item
+        return Button {
+            withSDSpring(reduceMotion: reduceMotion) {
+                session.modeBinding.wrappedValue = item
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: SDTheme.Space.hair) {
+                Text(item.rawValue)
+                    .font(SDTheme.serifTitle(compactHeight ? 22 : 28))
+                    .foregroundStyle(selected ? accent.text : accent.muted)
+                Rectangle()
+                    .fill(selected ? accent.line : Color.clear)
+                    .frame(width: 36, height: 3)
+            }
+            .frame(minWidth: 64, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.rawValue)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion), value: session.mode
         )
-        .disabled(session.modePickerDisabled)
-        .accessibilityLabel("处理模式")
     }
 }
 
@@ -373,24 +397,27 @@ private struct StatusModule: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compactHeight ? SDTheme.Space.tight : SDTheme.Space.group) {
-            HStack(alignment: .firstTextBaseline, spacing: SDTheme.Space.group) {
-                Text("\(Int(session.progress * 100))%")
-                    .font(SDTheme.serifTitle(compactHeight ? 28 : 40))
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text("\(Int(session.progress * 100))")
+                    .font(SDTheme.serifTitle(compactHeight ? 44 : 68))
                     .monospacedDigit()
                     .foregroundStyle(accent.ink)
                     .contentTransition(.numericText())
-                    .animation(SDMotion.animation(reduceMotion: reduceMotion), value: session.progress)
-                    .accessibilityLabel("进度百分之\(Int(session.progress * 100))")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(session.statusTitle)
-                        .font(.headline)
-                        .foregroundStyle(accent.ink)
-                        .lineLimit(2)
-                    Text(session.ringCaption)
-                        .font(.caption)
-                        .foregroundStyle(accent.text)
-                }
-                Spacer(minLength: 0)
+                Text("%")
+                    .font(SDTheme.serifTitle(compactHeight ? 24 : 34))
+                    .foregroundStyle(accent.text)
+            }
+            .animation(SDMotion.animation(reduceMotion: reduceMotion), value: session.progress)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("进度百分之\(Int(session.progress * 100))")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.statusTitle)
+                    .font(.headline)
+                    .foregroundStyle(accent.ink)
+                    .lineLimit(2)
+                Text(session.ringCaption)
+                    .font(.caption)
+                    .foregroundStyle(accent.text)
             }
             Text(session.statusDetail)
                 .font(.subheadline)
@@ -404,13 +431,7 @@ private struct StatusModule: View {
                     .tint(accent.text)
                     .accessibilityLabel("处理进度")
             }
-            Divider().overlay(accent.border)
-            HStack(spacing: SDTheme.Space.card) {
-                statItem(title: "文件大小", value: session.picked?.sizeText ?? "—")
-                statItem(title: "识别结果", value: session.picked?.kind.rawValue ?? "—")
-                statItem(title: "处理方式", value: "本地离线")
-                Spacer(minLength: 0)
-            }
+            // 状态并入进度下一行（零悬浮，不再单独状态栏）
             Text(session.shellStatusText)
                 .font(.caption)
                 .monospacedDigit()
@@ -420,28 +441,11 @@ private struct StatusModule: View {
                 .accessibilityLabel("状态：\(session.shellStatusText)")
                 .accessibilityIdentifier("statusBar")
         }
-        // 进度条出现/消失靠 isRunning 翻转触发 transition，
-        // 没这行 animation 就是硬切
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion),
             value: session.isRunning
         )
         .sdCard()
-    }
-
-    private func statItem(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(accent.muted)
-            Text(value)
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(accent.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -496,16 +500,10 @@ private struct ContentModule: View {
                     .font(.caption)
                     .foregroundStyle(accent.muted)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 120)
             .padding(.vertical, SDTheme.Space.page)
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(
-                        accent.text.opacity(0.7),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])
-                    )
-            )
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) { Hairline() }
         }
         .buttonStyle(.plain)
         .disabled(session.pickDisabled)
@@ -516,7 +514,6 @@ private struct ContentModule: View {
     private var contentRows: some View {
         if let worldName = session.scan?.worldName {
             InfoRow(
-                icon: "globe.asia.australia",
                 title: "世界名",
                 detail: worldName,
                 chip: session.picked?.sizeText ?? "—"
@@ -524,7 +521,6 @@ private struct ContentModule: View {
             Divider().overlay(accent.border)
         }
         InfoRow(
-            icon: "doc",
             title: "level.dat",
             detail: "世界数据 · LevelDB 入口",
             chip: session.scan == nil ? "未识别" : "已识别",
@@ -532,7 +528,6 @@ private struct ContentModule: View {
         )
         Divider().overlay(accent.border)
         InfoRow(
-            icon: "externaldrive",
             title: "db 文件夹",
             detail: session.dbDetail,
             chip: session.dbChip,
@@ -540,7 +535,6 @@ private struct ContentModule: View {
         )
         Divider().overlay(accent.border)
         InfoRow(
-            icon: "shippingbox",
             title: session.exportRowTitle,
             detail: session.exportRowDetail,
             chip: session.exportChip,
@@ -550,7 +544,6 @@ private struct ContentModule: View {
         if let scan = session.scan {
             Divider().overlay(accent.border)
             InfoRow(
-                icon: "magnifyingglass",
                 title: "加密扫描",
                 detail: "加密 \(scan.encrypted) · 旧版加密 \(scan.oldEncrypted) · 明文 \(scan.plain)",
                 chip: scan.oldEncrypted > 0 ? "含旧版加密" : "扫描完成",
@@ -595,10 +588,6 @@ private struct ContentModule: View {
 
     private func keyRow(_ keyText: String) -> some View {
         HStack(spacing: SDTheme.Space.group) {
-            Image(systemName: "key")
-                .foregroundStyle(accent.text)
-                .frame(width: 28)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("存档密钥")
                     .font(.subheadline.weight(.semibold))
@@ -678,11 +667,11 @@ private struct IntegrityModule: View {
     ) -> (icon: String, color: Color, text: String) {
         switch status {
         case .passed:
-            return ("checkmark.circle.fill", accent.success, "通过")
+            return ("checkmark", accent.success, "通过")
         case .failed:
-            return ("xmark.circle.fill", accent.danger, "失败")
+            return ("xmark", accent.danger, "失败")
         case .warning:
-            return ("exclamationmark.triangle.fill", accent.warning, "警告")
+            return ("exclamationmark.triangle", accent.warning, "警告")
         }
     }
 
@@ -876,7 +865,7 @@ private struct QueueRows: View {
     @ObservedObject var session: DecryptSession
 
     var body: some View {
-        VStack(spacing: SDTheme.Space.tight) {
+        VStack(spacing: 0) {
             ForEach(Array(session.queue.enumerated()), id: \.element.id) { index, item in
                 queueRow(item)
                     .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
@@ -929,20 +918,17 @@ private struct QueueRows: View {
                 .accessibilityLabel("移除 \(item.file.name)")
             }
         }
-        .padding(.horizontal, SDTheme.Space.group)
+        .padding(.leading, SDTheme.Space.group)
         .padding(.vertical, SDTheme.Space.tight)
-        .background(
-            selected ? accent.selectedFill : accent.card,
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(
-                    selected ? accent.text : accent.border,
-                    lineWidth: selected ? 1.5 : 1
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(minHeight: 52)
+        .background(selected ? accent.selectedFill : Color.clear)
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(selected ? accent.line : Color.clear)
+                .frame(width: 3)
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+        .contentShape(Rectangle())
         .onTapGesture { withSDSpring(reduceMotion: reduceMotion) { session.select(item) } }
         // 整行点选必须对 VoiceOver 可达：手势本身不进无障碍树，
         // 补 button trait + accessibilityAction，VO 双击即选中；
@@ -959,8 +945,8 @@ private struct QueueRows: View {
         switch item.status {
         case .waiting: return "clock"
         case .running: return "arrow.triangle.2.circlepath"
-        case .done: return "checkmark.circle.fill"
-        case .failed, .blocked: return "exclamationmark.circle.fill"
+        case .done: return "checkmark"
+        case .failed, .blocked: return "exclamationmark"
         }
     }
 
@@ -1061,12 +1047,10 @@ private struct OptionsModule: View {
     }
 }
 
-// MARK: - 底部主操作与页脚
+// MARK: - 主操作（内容流内，零悬浮）与页脚
 
-private struct ActionBar: View {
-    @Environment(\.sdAccent) private var accent
+private struct MainActionRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.sdCompactHeight) private var compactHeight
     @ObservedObject var session: DecryptSession
 
     var body: some View {
@@ -1088,20 +1072,6 @@ private struct ActionBar: View {
             SDMotion.animation(reduceMotion: reduceMotion),
             value: session.mainActionTitle
         )
-        .frame(maxWidth: compactHeight ? 640 : 760)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, compactHeight ? SDTheme.Space.card : SDTheme.Space.page)
-        .padding(.top, compactHeight ? SDTheme.Space.tight : SDTheme.Space.group)
-        .padding(.bottom, SDTheme.Space.tight)
-        .background {
-            LinearGradient(
-                colors: [accent.paper.opacity(0), accent.paper],
-                startPoint: .top,
-                endPoint: .center
-            )
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(false)
-        }
     }
 }
 

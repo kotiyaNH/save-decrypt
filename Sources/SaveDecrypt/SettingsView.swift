@@ -664,8 +664,9 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            SpineLayout {
             Form {
-                SettingsHeader(session: session)
+                SettingsHeader(session: session, showsTitle: true)
                 SettingsSections(
                     session: session, options: options,
                     appearancePreset: $appearancePreset,
@@ -673,13 +674,16 @@ struct SettingsView: View {
                     category: nil
                 )
             }
+            .formStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(accent.paper.ignoresSafeArea())
             .tint(accent.text)
             .frame(maxWidth: compactHeight ? 640 : .infinity)
             .frame(maxWidth: .infinity)
-            .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(compactHeight ? .inline : .automatic)
+            }
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .modifier(SettingsPresentation(session: session))
             .onAppear { session.pageAppeared() }
             .onDisappear { session.pageDisappeared() }
@@ -716,14 +720,16 @@ struct SettingsCategoryColumn: View {
                 }
                 .listRowBackground(
                     session.selectedCategory == category
-                        ? accent.selectedFill : accent.card
+                        ? accent.selectedFill : accent.paper
                 )
+                .listRowSeparatorTint(accent.border)
                 .animation(
                     SDMotion.animation(reduceMotion: reduceMotion),
                     value: session.selectedCategory
                 )
             }
         }
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(accent.paper.ignoresSafeArea())
         .navigationTitle("设置")
@@ -754,8 +760,9 @@ struct SettingsDetailColumn: View {
     }
 
     var body: some View {
+        SpineLayout {
         Form {
-            SettingsHeader(session: session)
+            SettingsHeader(session: session, showsTitle: false)
             SettingsSections(
                 session: session, options: options,
                 appearancePreset: $appearancePreset,
@@ -763,9 +770,11 @@ struct SettingsDetailColumn: View {
                 category: session.selectedCategory
             )
         }
+        .formStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(accent.paper.ignoresSafeArea())
         .tint(accent.text)
+        }
         .id(session.selectedCategory)
         .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
         .animation(
@@ -827,36 +836,28 @@ private struct SettingsHeader: View {
     @Environment(\.sdAccent) private var accent
     @Environment(\.sdCompactHeight) private var compactHeight
     @ObservedObject var session: SettingsSession
+    /// 手机显大衬线「设置」；iPad 详情栏已有分类导航标题
+    var showsTitle = true
 
     var body: some View {
         Section {
-            HStack(spacing: compactHeight ? SDTheme.Space.group : SDTheme.Space.card) {
-                LockArcMark()
-                    .stroke(
-                        accent.line,
-                        style: StrokeStyle(lineWidth: 4, lineCap: .butt, lineJoin: .miter)
-                    )
-                    .frame(width: compactHeight ? 36 : 48, height: compactHeight ? 36 : 48)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("存档解密")
-                        .font(SDTheme.serifHeadline(compactHeight ? 18 : 20))
+            VStack(alignment: .leading, spacing: SDTheme.Space.hair) {
+                if showsTitle {
+                    Text("设置")
+                        .font(SDTheme.serifTitle(compactHeight ? 32 : 48))
                         .foregroundStyle(accent.ink)
-                    Text("网易 Minecraft 存档解密工具")
-                        .font(.subheadline)
-                        .foregroundStyle(accent.muted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text("版本 \(session.versionText) · 全部在本机处理")
-                        .font(.caption)
-                        .foregroundStyle(accent.muted)
-                        .lineLimit(1)
                 }
+                Text("存档解密 \(session.versionText) · 全部在本机处理")
+                    .font(.subheadline)
+                    .foregroundStyle(accent.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             .padding(.vertical, compactHeight ? 2 : SDTheme.Space.hair)
             .accessibilityElement(children: .combine)
         }
-        .listRowBackground(accent.card)
+        .listRowBackground(accent.paper)
+        .listRowSeparator(.hidden)
     }
 }
 
@@ -871,6 +872,60 @@ private struct SettingsSections: View {
     let category: SettingsSession.Category?
 
     var body: some View {
+        if category == nil || category == .appearance {
+            Section {
+                // 颜色色带：七预设连成一条，选中段下短线 + 名称
+                VStack(alignment: .leading, spacing: SDTheme.Space.tight) {
+                    HStack(spacing: 0) {
+                        ForEach(AppearancePreset.allCases.filter { $0 != .custom }) { preset in
+                            colorBandSegment(preset)
+                        }
+                    }
+                    Text("\(selectedPresetName) · 背景与线条一起换")
+                        .font(.subheadline)
+                        .foregroundStyle(accent.muted)
+                        .contentTransition(.opacity)
+                        .animation(
+                            SDMotion.animation(reduceMotion: reduceMotion),
+                            value: appearancePreset
+                        )
+                }
+                .padding(.vertical, SDTheme.Space.hair)
+                ColorPicker(
+                    selection: customColorBinding, supportsOpacity: false
+                ) {
+                    HStack(spacing: SDTheme.Space.group) {
+                        Rectangle()
+                            .fill(Color(hexRGB: appearanceCustomHex))
+                            .frame(width: 28, height: 28)
+                            .accessibilityHidden(true)
+                        Text("自定义颜色")
+                            .foregroundStyle(accent.ink)
+                        Spacer(minLength: 0)
+                        if appearancePreset == AppearancePreset.custom.rawValue {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(accent.text)
+                                .transition(SDMotion.markTransition(reduceMotion: reduceMotion))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                Text("背景、钥匙齿线、选中状态和按钮会一起换成这套颜色，深色模式自动配一档亮色文字。选完马上生效，重启也保留。")
+                    .font(.footnote)
+                    .foregroundStyle(accent.muted)
+                    .animation(
+                        SDMotion.animation(reduceMotion: reduceMotion),
+                        value: appearancePreset
+                    )
+            } header: {
+                SDSectionHeader(title: "外观")
+            }
+            .listRowBackground(accent.paper)
+            .listRowSeparatorTint(accent.border)
+        }
+
         if category == nil || category == .defaults {
             Section {
                 Toggle(isOn: $options.exportMcWorld) {
@@ -898,77 +953,8 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "默认选项")
             }
-            .listRowBackground(accent.card)
-        }
-
-        if category == nil || category == .appearance {
-            Section {
-                ForEach(AppearancePreset.allCases.filter { $0 != .custom }) { preset in
-                    Button {
-                        withSDSpring(reduceMotion: reduceMotion) {
-                            appearancePreset = preset.rawValue
-                        }
-                    } label: {
-                        HStack(spacing: SDTheme.Space.group) {
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(preset.lineHex.map { Color(hexRGB: Int($0)) } ?? accent.line)
-                                .frame(width: 28, height: 28)
-                                .scaleEffect(
-                                    !reduceMotion
-                                        && appearancePreset == preset.rawValue
-                                        ? 1.12 : 1
-                                )
-                                .accessibilityHidden(true)
-                            Text(preset.displayName)
-                                .foregroundStyle(accent.ink)
-                            Spacer(minLength: 0)
-                            if appearancePreset == preset.rawValue {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(accent.text)
-                                    .transition(SDMotion.markTransition(reduceMotion: reduceMotion))
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(
-                        appearancePreset == preset.rawValue
-                            ? "\(preset.displayName)，已选中" : preset.displayName
-                    )
-                }
-                ColorPicker(
-                    selection: customColorBinding, supportsOpacity: false
-                ) {
-                    HStack(spacing: SDTheme.Space.group) {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color(hexRGB: appearanceCustomHex))
-                            .frame(width: 28, height: 28)
-                            .accessibilityHidden(true)
-                        Text("自定义颜色")
-                            .foregroundStyle(accent.ink)
-                        Spacer(minLength: 0)
-                        if appearancePreset == AppearancePreset.custom.rawValue {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(accent.text)
-                                .transition(SDMotion.markTransition(reduceMotion: reduceMotion))
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                Text("背景、卡片、钥匙齿线、选中状态和按钮会一起换成这套颜色，深色模式自动配一档亮色文字。选完马上生效，重启也保留。")
-                    .font(.footnote)
-                    .foregroundStyle(accent.muted)
-                    .animation(
-                        SDMotion.animation(reduceMotion: reduceMotion),
-                        value: appearancePreset
-                    )
-            } header: {
-                SDSectionHeader(title: "外观")
-            }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
+            .listRowSeparatorTint(accent.border)
         }
 
         if category == nil || category == .storage {
@@ -1016,7 +1002,8 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "存储管理")
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
+            .listRowSeparatorTint(accent.border)
         }
 
         if category == nil || category == .update {
@@ -1037,7 +1024,8 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "检查更新")
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
+            .listRowSeparatorTint(accent.border)
         }
 
         if category == nil || category == .links {
@@ -1063,7 +1051,8 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "友情链接")
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
+            .listRowSeparatorTint(accent.border)
         }
 
         if category == nil || category == .about {
@@ -1074,8 +1063,42 @@ private struct SettingsSections: View {
             } header: {
                 SDSectionHeader(title: "关于")
             }
-            .listRowBackground(accent.card)
+            .listRowBackground(accent.paper)
+            .listRowSeparatorTint(accent.border)
         }
+    }
+
+    private var selectedPresetName: String {
+        AppearancePreset(rawValue: appearancePreset)?.displayName ?? "陶土橙"
+    }
+
+    private func colorBandSegment(_ preset: AppearancePreset) -> some View {
+        let selected = appearancePreset == preset.rawValue
+        return Button {
+            withSDSpring(reduceMotion: reduceMotion) {
+                appearancePreset = preset.rawValue
+            }
+        } label: {
+            VStack(spacing: SDTheme.Space.hair) {
+                Rectangle()
+                    .fill(preset.lineHex.map { Color(hexRGB: Int($0)) } ?? accent.line)
+                    .frame(height: 36)
+                Rectangle()
+                    .fill(selected ? accent.ink : Color.clear)
+                    .frame(width: 20, height: 3)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            selected ? "\(preset.displayName)，已选中" : preset.displayName
+        )
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: appearancePreset
+        )
     }
 
     /// 自定义取色：拖动即时生效，自动切到「自定义」并存色值。

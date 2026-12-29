@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -52,11 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ci.kz.kotiya.savedecrypt.engine.SaveDecryptEngine
-import ui.feice.mochi.shape.MochiCapsule
-import ui.feice.mochi.shape.MochiRoundedRectangle
 import java.io.File
 
-// 解密模块：模式/状态/内容/检测/队列/选项/主操作。
+// 解密模块（方案 B）：大字页签/大数字进度/平铺行/主按钮进内容流。
 // 手机单栏模块流，平板宽屏队列与扫描进右栏。
 
 class DecryptCallbacks(
@@ -106,117 +105,86 @@ internal fun DecryptPane(
     val busy = processing || picking || cleaning || shareBusy
     val canStart = !busy && !scanning && runnableCount > 0 && !keyInvalid
 
-    // 横屏矮屏：悬浮层全套压缩（主按钮 48、信任行隐藏、
-    // 底栏 inset 由 AppRoot 减小），内容不被吃掉大半屏。
+    // 横屏矮屏：标题/大数字压缩，内容不被吃掉大半屏。
     val shortHeight = LocalConfiguration.current.screenHeightDp < 500
-    // 列表全幅滚到悬浮底栏胶囊底下（玻璃采样模糊真实内容），
-    // 主按钮悬浮在胶囊上方，列表末尾按占高留白能滚出。
-    Box(Modifier.fillMaxSize().imePadding()) {
-        LazyColumn(
-            Modifier.fillMaxSize()
-                .padding(horizontal = 24.dp)
-                .padding(top = if (shortHeight) 8.dp else 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                bottom = LocalSdBottomInset.current +
-                    if (shortHeight) 72.dp else 128.dp,
-            ),
-        ) {
-            item {
-                Box(Modifier.sdRise(0, "decrypt-header")) {
-                    DecryptHeader(pal, encryptMode, pickEnabled = !busy, cb.onPick)
-                }
-            }
-            item {
-                Box(Modifier.sdRise(1, "decrypt-segment")) {
-                    SdSegmented(
-                        options = listOf("解密", "加密"),
-                        selected = if (encryptMode) 1 else 0,
-                        enabled = !busy,
-                    ) { cb.onModeChange(it == 1) }
-                }
-            }
-            item {
-                Box(Modifier.sdRise(2, "decrypt-status")) {
-                    StatusModule(
-                        pal, queue, selected, encryptMode, processing,
-                        picking, progress, progressStage,
-                    )
-                }
-            }
-            item {
-                Box(Modifier.sdRise(3, "decrypt-content")) {
-                    ContentModule(
-                        pal, queue, selected, encryptMode, exportMcWorld,
-                        disabled = busy || scanning, cb,
-                    )
-                }
-            }
-            item {
-                SdExpand(visible = selected != null) {
-                    if (selected != null) {
-                        IntegrityModule(pal, selected, autoIntegrityCheck, cb)
-                    }
-                }
-            }
-            item {
-                SdExpand(visible = showQueue && queue.isNotEmpty()) {
-                    QueueModule(
-                        pal, queue, selected, encryptMode, processing,
-                        removeEnabled = !scanning && !cleaning, cb,
-                    )
-                }
-            }
-            item {
-                Box(Modifier.sdRise(6, "decrypt-options")) {
-                    OptionsModule(
-                        pal, encryptMode, keyInput, keyInvalid, exportMcWorld,
-                        notifyWhenDone, enabled = !busy, cb,
-                    )
-                }
+    // B：悬浮层全收。主按钮进内容流（选项之后、检测/队列之前），
+    // 状态并入进度下一行；列表底部只按贴底底栏留白。
+    LazyColumn(
+        Modifier.fillMaxSize().imePadding()
+            .padding(horizontal = 24.dp)
+            .padding(top = if (shortHeight) 8.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            bottom = LocalSdBottomInset.current + 24.dp,
+        ),
+    ) {
+        item {
+            Box(Modifier.sdRise(0, "decrypt-header")) {
+                DecryptHeader(pal, encryptMode, pickEnabled = !busy, cb.onPick)
             }
         }
-
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(
-                    bottom = LocalSdBottomInset.current +
-                        if (shortHeight) 8.dp else 16.dp
+        item {
+            Box(Modifier.sdRise(1, "decrypt-segment")) {
+                SdSegmented(
+                    pal = pal,
+                    options = listOf("解密", "加密"),
+                    selected = if (encryptMode) 1 else 0,
+                    enabled = !busy,
+                ) { cb.onModeChange(it == 1) }
+            }
+        }
+        item {
+            Box(Modifier.sdRise(2, "decrypt-status")) {
+                StatusModule(
+                    pal, queue, selected, encryptMode, processing,
+                    picking, cleaning, progress, progressStage,
+                    autoIntegrityCheck,
                 )
-        ) {
-        val allDone = queue.isNotEmpty() && finished.isNotEmpty() &&
-            queue.none {
-                it.state == ItemState.WAITING || it.state == ItemState.RUNNING
             }
-        val primaryMinH = if (shortHeight) 48.dp else 56.dp
-        when {
-            processing -> SdGhostButton(
-                "取消处理", pal, danger = true,
-                modifier = Modifier.fillMaxWidth(),
-            ) { cb.onCancel() }
-            allDone && runnableCount == 0 -> SdPrimaryButton(
-                shareButtonText(finished), pal,
-                modifier = Modifier.fillMaxWidth(), minHeight = primaryMinH,
-            ) { cb.onShareResults(finished.mapNotNull { it.resultFile }) }
-            else -> SdPrimaryButton(
-                startButtonText(runnableCount, encryptMode), pal,
-                enabled = canStart, modifier = Modifier.fillMaxWidth(),
-                minHeight = primaryMinH,
-            ) { cb.onStart() }
         }
-        if (!shortHeight) {
-            Spacer(Modifier.height(12.dp))
-            // 信任行实底胶囊：此前无底悬浮压滚动内容文字打架
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Row(
-                    Modifier.clip(MochiCapsule)
-                        .background(pal.panelBg)
-                        .border(1.dp, pal.border, MochiCapsule)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+        item {
+            Box(Modifier.sdRise(3, "decrypt-content")) {
+                ContentModule(
+                    pal, queue, selected, encryptMode, exportMcWorld,
+                    disabled = busy || scanning, cb,
+                )
+            }
+        }
+        item {
+            Box(Modifier.sdRise(4, "decrypt-options")) {
+                OptionsModule(
+                    pal, encryptMode, keyInput, keyInvalid, exportMcWorld,
+                    notifyWhenDone, enabled = !busy, cb,
+                )
+            }
+        }
+        item {
+            Column(Modifier.sdRise(5, "decrypt-primary")) {
+                val allDone = queue.isNotEmpty() && finished.isNotEmpty() &&
+                    queue.none {
+                        it.state == ItemState.WAITING ||
+                            it.state == ItemState.RUNNING
+                    }
+                val primaryMinH = if (shortHeight) 52.dp else 60.dp
+                when {
+                    processing -> SdGhostButton(
+                        "取消处理", pal, danger = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { cb.onCancel() }
+                    allDone && runnableCount == 0 -> SdPrimaryButton(
+                        shareButtonText(finished), pal,
+                        modifier = Modifier.fillMaxWidth(),
+                        minHeight = primaryMinH,
+                    ) { cb.onShareResults(finished.mapNotNull { it.resultFile }) }
+                    else -> SdPrimaryButton(
+                        startButtonText(runnableCount, encryptMode), pal,
+                        enabled = canStart, modifier = Modifier.fillMaxWidth(),
+                        minHeight = primaryMinH,
+                    ) { cb.onStart() }
+                }
+                Spacer(Modifier.height(12.dp))
+                // 信任行平铺文字，不做胶囊
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     SdGlyph(SdIcon.SHIELD, pal.muted, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("本地离线处理", color = pal.muted, fontSize = 13.sp)
@@ -227,6 +195,20 @@ internal fun DecryptPane(
                 }
             }
         }
+        item {
+            SdExpand(visible = selected != null) {
+                if (selected != null) {
+                    IntegrityModule(pal, selected, autoIntegrityCheck, cb)
+                }
+            }
+        }
+        item {
+            SdExpand(visible = showQueue && queue.isNotEmpty()) {
+                QueueModule(
+                    pal, queue, selected, encryptMode, processing,
+                    removeEnabled = !scanning && !cleaning, cb,
+                )
+            }
         }
     }
 }
@@ -249,31 +231,27 @@ private fun DecryptHeader(
     pickEnabled: Boolean,
     onPick: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(
                 if (encryptMode) "加密" else "解密",
                 color = pal.text,
                 fontSize = if (LocalConfiguration.current.screenHeightDp < 500) {
-                    28.sp
+                    30.sp
                 } else {
-                    36.sp
+                    44.sp
                 },
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
             )
             Text(
-                // 副题随模式走且够短：大字体小屏不断「支/持」
-                if (encryptMode) "支持 .mcworld / .zip"
-                else "支持 .zip / .mcworld",
+                if (encryptMode) ".mcworld / .zip · 本地离线"
+                else ".zip / .mcworld · 本地离线",
                 color = pal.muted, fontSize = 13.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        AppIconImage(44.dp, Modifier.size(44.dp))
-        Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.size(52.dp).clip(MochiCapsule)
-                .background(pal.selBg)
+            Modifier.size(52.dp)
                 .semantics { contentDescription = "选择存档文件" }
                 .clickable(enabled = pickEnabled, role = Role.Button) { onPick() },
             contentAlignment = Alignment.Center,
@@ -281,7 +259,7 @@ private fun DecryptHeader(
             SdGlyph(
                 SdIcon.FOLDER,
                 if (pickEnabled) pal.accentText else pal.muted,
-                Modifier.size(24.dp),
+                Modifier.size(26.dp),
             )
         }
     }
@@ -295,8 +273,10 @@ private fun StatusModule(
     encryptMode: Boolean,
     processing: Boolean,
     picking: Boolean,
+    cleaning: Boolean,
     progress: Float,
     progressStage: String,
+    autoIntegrityCheck: Boolean,
 ) {
     val done = queue.count { it.state == ItemState.DONE }
     val failed = queue.count { it.state == ItemState.FAILED }
@@ -363,34 +343,46 @@ private fun StatusModule(
         else -> "已就绪"
     }
 
-    SdCard(pal) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text(
-                    "${(animated.coerceIn(0f, 1f) * 100).toInt()}%",
-                    color = pal.text, fontSize = 28.sp,
-                    fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics {
-                        contentDescription = "$caption ${(animated * 100).toInt()}%"
-                    },
-                )
-                Text(caption, color = pal.muted, fontSize = 12.sp)
-            }
+    // B：衬线大数字 + % 主题色，标题/详情平铺，进度齿线，
+    // 状态行并入进度下一行；原三格信息收成一行小字不丢。
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                "${(animated.coerceIn(0f, 1f) * 100).toInt()}",
+                color = pal.text,
+                fontSize = if (LocalConfiguration.current.screenHeightDp < 500) {
+                    52.sp
+                } else {
+                    72.sp
+                },
+                fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics {
+                    contentDescription = "$caption ${(animated * 100).toInt()}%"
+                },
+            )
+            Text(
+                "%", color = pal.accentText, fontSize = 28.sp,
+                fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 10.dp)
+                    .clearAndSetSemantics {},
+            )
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title, color = pal.text, fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    detail, color = pal.muted, fontSize = 14.sp, maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                caption, color = pal.muted, fontSize = 13.sp,
+                modifier = Modifier.padding(bottom = 14.dp),
+            )
         }
-        Spacer(Modifier.height(16.dp))
+        Text(
+            title, color = pal.text, fontSize = 17.sp,
+            fontWeight = FontWeight.Bold, maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            detail, color = pal.muted, fontSize = 14.sp, maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(12.dp))
         // 钥匙齿进度线：填充段带齿，线即钥匙轨迹
         Canvas(
             Modifier.fillMaxWidth().height(16.dp)
@@ -408,7 +400,6 @@ private fun StatusModule(
                 val path = Path().apply {
                     moveTo(0f, y)
                     lineTo(fillW, y)
-                    // 齿形刻度
                     var x = 24.dp.toPx()
                     while (x < fillW) {
                         moveTo(x, y)
@@ -422,30 +413,16 @@ private fun StatusModule(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        SdDivider(pal)
-        Spacer(Modifier.height(12.dp))
-        Row {
-            StatItem(pal, "文件大小", selected?.let { formatSize(it.size) } ?: "—",
-                Modifier.weight(1f))
-            StatItem(pal, "识别结果", selected?.kind ?: "—", Modifier.weight(1f))
-            StatItem(pal, "处理方式", "本地离线", Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun StatItem(
-    pal: SdPalette,
-    title: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier) {
-        Text(title, color = pal.muted, fontSize = 12.sp)
+        // 状态并入进度下一行（原悬浮状态胶囊收掉）
+        StatusLine(
+            pal, queue, selected, encryptMode, processing, picking,
+            cleaning, progress, progressStage, autoIntegrityCheck,
+        )
+        Spacer(Modifier.height(4.dp))
         Text(
-            value, color = pal.text, fontSize = 15.sp,
-            fontWeight = FontWeight.Bold, maxLines = 1,
+            "文件大小 ${selected?.let { formatSize(it.size) } ?: "—"}" +
+                " · 识别结果 ${selected?.kind ?: "—"} · 本地离线",
+            color = pal.muted, fontSize = 12.sp, maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -462,10 +439,10 @@ internal fun ContentModule(
     cb: DecryptCallbacks,
 ) {
     val context = LocalContext.current
-    SdCard(pal) {
+    SdFlatSection(pal) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "存档内容", color = pal.text, fontSize = 17.sp,
+                "存档内容", color = pal.text, fontSize = 20.sp,
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
@@ -479,17 +456,12 @@ internal fun ContentModule(
         }
         Spacer(Modifier.height(12.dp))
         if (selected == null) {
+            SdDivider(pal)
             Row(
-                Modifier.fillMaxWidth()
-                    .clip(MochiRoundedRectangle(16.dp))
-                    .background(pal.selBg.copy(alpha = 0.55f))
-                    .border(
-                        1.dp, pal.accentText.copy(alpha = 0.4f),
-                        MochiRoundedRectangle(16.dp),
-                    )
+                Modifier.fillMaxWidth().heightIn(min = 64.dp)
                     .semantics { contentDescription = "选择存档文件" }
                     .clickable(enabled = !disabled, role = Role.Button) { cb.onPick() }
-                    .padding(16.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SdGlyph(
@@ -512,12 +484,12 @@ internal fun ContentModule(
                 }
                 SdGlyph(SdIcon.CHEVRON, pal.muted, Modifier.size(20.dp))
             }
+            SdDivider(pal)
         } else {
             val item = selected
             if (item.worldName != null) {
                 ContentRow(pal, SdIcon.GLOBE, "世界名", item.worldName!!,
                     formatSize(item.size), pal.accentText)
-                Spacer(Modifier.height(8.dp))
             }
             ContentRow(
                 pal, SdIcon.DOC, "level.dat", "世界数据 · LevelDB 入口",
@@ -525,7 +497,6 @@ internal fun ContentModule(
                 if (item.scanError != null || !item.scanned) pal.warnText
                 else pal.success,
             )
-            Spacer(Modifier.height(8.dp))
             val dbChip = when (item.state) {
                 ItemState.DONE ->
                     if (item.resultFile?.extension?.lowercase() == "mcworld")
@@ -551,7 +522,6 @@ internal fun ContentModule(
                 if (dbChip in listOf("处理失败", "无法处理")) pal.danger
                 else pal.accentText,
             )
-            Spacer(Modifier.height(8.dp))
             val finishedExt = item.resultFile?.extension?.lowercase()
             ContentRow(
                 pal, SdIcon.ARCHIVE,
@@ -571,7 +541,6 @@ internal fun ContentModule(
                 pal.accentText,
             )
             if (item.scanned && item.scanError == null) {
-                Spacer(Modifier.height(8.dp))
                 ContentRow(
                     pal, SdIcon.SEARCH, "加密扫描",
                     "加密 ${item.encrypted} · 旧版加密 ${item.oldEncrypted}" +
@@ -582,16 +551,13 @@ internal fun ContentModule(
             }
             val key = item.keyText
             if (key != null) {
-                Spacer(Modifier.height(8.dp))
                 Row(
-                    Modifier.fillMaxWidth()
-                        .clip(MochiRoundedRectangle(16.dp))
-                        .background(pal.raisedBg.copy(alpha = 0.6f))
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
                         .semantics { contentDescription = "存档密钥 $key，点按复制" }
                         .clickable(role = Role.Button) {
                             copyKey(context, key)
                         }
-                        .padding(12.dp),
+                        .padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SdGlyph(SdIcon.KEY, pal.accentText, Modifier.size(24.dp))
@@ -608,7 +574,7 @@ internal fun ContentModule(
                         )
                     }
                     Box(
-                        Modifier.size(48.dp).clip(MochiCapsule)
+                        Modifier.size(48.dp)
                             .semantics { contentDescription = "分享密钥" }
                             .clickable(enabled = !disabled, role = Role.Button) {
                                 cb.onShareKey(key)
@@ -623,9 +589,8 @@ internal fun ContentModule(
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
             Row(
-                Modifier.heightIn(min = 48.dp).clip(MochiCapsule)
+                Modifier.heightIn(min = 48.dp)
                     .clickable(enabled = !disabled, role = Role.Button) {
                         cb.onRemoveAll()
                     }
@@ -665,35 +630,29 @@ private fun ContentRow(
     chip: String,
     chipColor: Color,
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(MochiRoundedRectangle(16.dp))
-            .background(pal.raisedBg.copy(alpha = 0.45f))
-            .semantics { contentDescription = "$title，$detail，$chip" }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(44.dp).clip(MochiRoundedRectangle(12.dp))
-                .background(pal.selBg),
-            contentAlignment = Alignment.Center,
+    // B 平铺行：标题+说明左、状态字右、下发丝线；无图标底块无芯片
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                .semantics { contentDescription = "$title，$detail，$chip" }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            SdGlyph(icon, pal.accentText, Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title, color = pal.text, fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    detail, color = pal.muted, fontSize = 12.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            SdChip(chip, chipColor, pal)
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title, color = pal.text, fontSize = 15.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                detail, color = pal.muted, fontSize = 12.sp, maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        SdChip(chip, chipColor, pal)
+        SdDivider(pal)
     }
 }
 
@@ -708,16 +667,16 @@ internal fun QueueModule(
     cb: DecryptCallbacks,
 ) {
     val finished = queue.filter { it.state == ItemState.DONE && it.resultFile != null }
-    SdCard(pal) {
+    SdFlatSection(pal) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "批量队列（${queue.size} 个）", color = pal.text, fontSize = 17.sp,
+                "批量队列（${queue.size} 个）", color = pal.text, fontSize = 20.sp,
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
             if (finished.isNotEmpty() && !processing) {
                 Row(
-                    Modifier.heightIn(min = 48.dp).clip(MochiCapsule)
+                    Modifier.heightIn(min = 48.dp)
                         .clickable(role = Role.Button) {
                             cb.onShareResults(finished.mapNotNull { it.resultFile })
                         }
@@ -738,7 +697,7 @@ internal fun QueueModule(
                     processing, removeEnabled, cb,
                 )
             }
-            if (index < queue.lastIndex) Spacer(Modifier.height(8.dp))
+            if (index < queue.lastIndex) SdDivider(pal)
         }
     }
 }
@@ -775,26 +734,23 @@ private fun QueueRow(
     }
     Column(
         Modifier.fillMaxWidth()
-            .clip(MochiRoundedRectangle(16.dp))
-            .background(
-                if (isSelected) pal.selBg.copy(alpha = 0.65f)
-                else pal.raisedBg.copy(alpha = 0.4f)
-            )
-            .border(
-                1.dp,
-                if (isSelected) pal.accentText.copy(alpha = 0.55f)
-                else Color.Transparent,
-                MochiRoundedRectangle(16.dp),
-            )
             .semantics {
                 selected = isSelected
                 contentDescription =
                     "${item.worldName ?: item.displayName}，$statusText"
             }
             .clickable(role = Role.Button) { cb.onSelect(item.id) }
-            .padding(12.dp)
+            .padding(vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            // 选中短线（B）：不做选中底块
+            Box(
+                Modifier.width(3.dp).height(32.dp)
+                    .background(
+                        if (isSelected) pal.line else Color.Transparent
+                    )
+            )
+            Spacer(Modifier.width(12.dp))
             if (item.state == ItemState.RUNNING) {
                 CircularProgressIndicator(
                     color = pal.accentText, strokeWidth = 2.5.dp,
@@ -821,7 +777,7 @@ private fun QueueRow(
             Text(formatSize(item.size), color = pal.muted, fontSize = 13.sp)
             if (!processing) {
                 Box(
-                    Modifier.size(48.dp).clip(MochiCapsule)
+                    Modifier.size(48.dp)
                         .semantics {
                             contentDescription = "移除 ${item.displayName}"
                         }
@@ -874,7 +830,7 @@ private fun OptionsModule(
     enabled: Boolean,
     cb: DecryptCallbacks,
 ) {
-    SdCard(pal) {
+    SdFlatSection(pal) {
         SdExpand(visible = encryptMode) {
           Column {
             if (encryptMode) {
@@ -899,8 +855,11 @@ private fun OptionsModule(
                     autoCorrectEnabled = false,
                 ),
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(6.dp),
                 colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = pal.appBg,
+                    unfocusedContainerColor = pal.appBg,
+                    disabledContainerColor = pal.appBg,
                     focusedBorderColor = pal.accentText,
                     unfocusedBorderColor = pal.controlBorder,
                     focusedTextColor = pal.text,
@@ -981,9 +940,9 @@ internal fun RightPanel(
             }
         }
         item {
-            SdCard(pal) {
+            SdFlatSection(pal) {
                 Text(
-                    "加密扫描", color = pal.text, fontSize = 17.sp,
+                    "加密扫描", color = pal.text, fontSize = 20.sp,
                     fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -1050,12 +1009,12 @@ internal fun IntegrityModule(
         null -> pal.muted
         else -> pal.danger
     }
-    SdCard(pal) {
+    SdFlatSection(pal) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SdGlyph(SdIcon.FACT, pal.accentText, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                "存档完整性检查", color = pal.text, fontSize = 17.sp,
+                "存档完整性检查", color = pal.text, fontSize = 20.sp,
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
             )
@@ -1128,13 +1087,13 @@ internal fun IntegrityModule(
                 if (index < report.items.lastIndex) SdDivider(pal)
             }
             Spacer(Modifier.height(12.dp))
-            Box(
-                Modifier.fillMaxWidth()
-                    .clip(MochiRoundedRectangle(16.dp))
-                    .background(verdictColor.copy(alpha = 0.12f))
-                    .padding(12.dp)
-            ) {
-                Column {
+            Row(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.width(3.dp).height(44.dp)
+                        .background(verdictColor)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
                     Text(
                         "结论：${report.verdictTitle}", color = verdictColor,
                         fontSize = 16.sp, fontWeight = FontWeight.Bold,
@@ -1145,7 +1104,7 @@ internal fun IntegrityModule(
             }
             Spacer(Modifier.height(8.dp))
             Row(
-                Modifier.heightIn(min = 48.dp).clip(MochiCapsule)
+                Modifier.heightIn(min = 48.dp)
                     .clickable(
                         enabled = !item.integrityChecking, role = Role.Button,
                     ) { cb.onCheckIntegrity(item) }
