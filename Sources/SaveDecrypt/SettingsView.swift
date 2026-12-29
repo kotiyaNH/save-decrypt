@@ -94,7 +94,7 @@ final class SettingsSession: ObservableObject {
     }
 
     var cleanupConfirmMessage: String {
-        var text = "将删除解密结果（\(outputSizeText)）、待处理副本和外部打开副本（Inbox）（共 \(stagingSizeText)），原始存档不受影响。"
+        var text = "将删除处理结果（\(outputSizeText)）、待处理副本和外部打开副本（Inbox）（共 \(stagingSizeText)），原始存档不受影响。"
         if outputSizeText.hasPrefix("无法统计")
             || stagingSizeText.hasPrefix("无法统计") {
             text += "有目录无法枚举或占用无法统计，清理范围可能不完整；未能清理的目录执行后会点名报告。"
@@ -458,22 +458,67 @@ final class SettingsSession: ObservableObject {
         JobGate.cleaning = true
         isCleaning = true
         let cleanupStartedAt = Date()
-        // 正在等着入队的外部文件不能删，路径比对走去重同口径
-        func pendingPaths() -> Set<String> {
-            Set(PendingOpenFile.urls.map {
-                normalizedFileNameKey(
-                    $0.resolvingSymlinksInPath().standardizedFileURL.path
-                )
-            })
-        }
-        var itemFailures = 0
-        var failedDirectories: [String] = []
-        var retained = 0
+        // 正在等着入队的外部文件不能删，路径比对走去重同口径。
+        // pending 在主线程冻结快照后，递归统计与删除整段移后台
+        // 线程执行，结果文件多/大时不再冻结界面。清理期间新到
+        // 的外部文件不在冻结候选集里不会被删；同路径被新文件
+        // 替换时，下面的新鲜度/同名替换核对会保留它。
+        let pendingSnapshot = Set(PendingOpenFile.urls.map {
+            normalizedFileNameKey(
+                $0.resolvingSymlinksInPath().standardizedFileURL.path
+            )
+        })
         let groups: [(name: String, items: [CleanupCandidate]?, isInbox: Bool)] = [
-            ("解密结果", frozenOutputCandidates, false),
+            ("处理结果", frozenOutputCandidates, false),
             ("待处理", frozenStagingCandidates, false),
             ("外部打开副本（Inbox）", frozenInboxCandidates, true)
         ]
+        let outcome = await Task.detached(priority: .userInitiated) {
+            Self.performCleanup(
+                groups: groups,
+                pendingPaths: pendingSnapshot,
+                cleanupStartedAt: cleanupStartedAt
+            )
+        }.value
+        let itemFailures = outcome.itemFailures
+        let failedDirectories = outcome.failedDirectories
+        let retained = outcome.retained
+        JobGate.cleaning = false
+        JobGate.confirmingCleanup = false
+        cleanupAccepted = false
+        isCleaning = false
+        // 先设结果弹窗（同步占 modalAlert）再广播 storageCleaned；
+        // 全清干净静默成功，并作废延后中的旧结果
+        if itemFailures > 0 || !failedDirectories.isEmpty || retained > 0 {
+            var parts: [String] = []
+            for name in failedDirectories {
+                parts.append("\(name)目录无法枚举，未能清理其中文件")
+            }
+            if itemFailures > 0 {
+                parts.append("有 \(itemFailures) 项未能删除")
+            }
+            if retained > 0 {
+                parts.append("有 \(retained) 项正在等待导入、刚到达或确认后已变化，已保留")
+            }
+            setCleanupMessage(parts.joined(separator: "；") + "，其余已清理。")
+        } else {
+            pendingCleanupMessage = nil
+        }
+        NotificationCenter.default.post(name: .storageCleaned, object: nil)
+        await refreshStorageSizes()
+    }
+
+    /// 后台线程执行清理删除：逐项 pending 保护、新鲜度与
+    /// 同名替换核对、递归占用统计都在这里，不占主线程。
+    /// 只吃冻结候选集与 pending 快照，不碰任何主线程状态。
+    private nonisolated static func performCleanup(
+        groups: [(name: String, items: [CleanupCandidate]?, isInbox: Bool)],
+        pendingPaths: Set<String>,
+        cleanupStartedAt: Date
+    ) -> (itemFailures: Int, failedDirectories: [String], retained: Int) {
+        var itemFailures = 0
+        var failedDirectories: [String] = []
+        var retained = 0
         for group in groups {
             guard let items = group.items else {
                 failedDirectories.append(group.name)
@@ -481,14 +526,11 @@ final class SettingsSession: ObservableObject {
             }
             for candidate in items {
                 let item = candidate.url
-                // 每删一项前重读 pending：清理期间新到的外部文件
-                // 不在旧快照里，检查与删除同在主线程同步完成
                 let path = normalizedFileNameKey(
                     item.resolvingSymlinksInPath().standardizedFileURL.path
                 )
-                let pendingNow = pendingPaths()
-                if pendingNow.contains(path)
-                    || pendingNow.contains(where: { $0.hasPrefix(path + "/") }) {
+                if pendingPaths.contains(path)
+                    || pendingPaths.contains(where: { $0.hasPrefix(path + "/") }) {
                     retained += 1
                     continue
                 }
@@ -513,7 +555,7 @@ final class SettingsSession: ObservableObject {
                 let currentValues = try? item.resourceValues(
                     forKeys: [.contentModificationDateKey, .creationDateKey]
                 )
-                let currentSize = Self.itemSize(item)
+                let currentSize = itemSize(item)
                 let changed =
                     (candidate.size != nil && currentSize != nil
                         && candidate.size != currentSize)
@@ -539,29 +581,7 @@ final class SettingsSession: ObservableObject {
                 }
             }
         }
-        JobGate.cleaning = false
-        JobGate.confirmingCleanup = false
-        cleanupAccepted = false
-        isCleaning = false
-        // 先设结果弹窗（同步占 modalAlert）再广播 storageCleaned；
-        // 全清干净静默成功，并作废延后中的旧结果
-        if itemFailures > 0 || !failedDirectories.isEmpty || retained > 0 {
-            var parts: [String] = []
-            for name in failedDirectories {
-                parts.append("\(name)目录无法枚举，未能清理其中文件")
-            }
-            if itemFailures > 0 {
-                parts.append("有 \(itemFailures) 项未能删除")
-            }
-            if retained > 0 {
-                parts.append("有 \(retained) 项正在等待导入、刚到达或确认后已变化，已保留")
-            }
-            setCleanupMessage(parts.joined(separator: "；") + "，其余已清理。")
-        } else {
-            pendingCleanupMessage = nil
-        }
-        NotificationCenter.default.post(name: .storageCleaned, object: nil)
-        await refreshStorageSizes()
+        return (itemFailures, failedDirectories, retained)
     }
 
     /// 目录快照：顶层候选清单 + 递归占用同一次枚举产出。
@@ -859,6 +879,9 @@ private struct SettingsSections: View {
                 Toggle(isOn: session.notifyBinding) {
                     Label("完成后通知我", systemImage: "bell.badge")
                 }
+                Text("大存档处理时间长时，切到后台或锁屏会被系统暂停，通知要等回到应用处理完才发；处理时请尽量留在应用内。")
+                    .font(.footnote)
+                    .foregroundStyle(accent.muted)
                 Toggle(isOn: $options.autoIntegrityCheck) {
                     Label("选文件后自动检测损坏", systemImage: "checkmark.shield")
                 }
@@ -888,7 +911,7 @@ private struct SettingsSections: View {
                     } label: {
                         HStack(spacing: SDTheme.Space.group) {
                             RoundedRectangle(cornerRadius: 8)
-                                .fill(preset.palette?.line ?? accent.line)
+                                .fill(preset.lineHex.map { Color(hexRGB: Int($0)) } ?? accent.line)
                                 .frame(width: 28, height: 28)
                                 .scaleEffect(
                                     !reduceMotion
@@ -950,7 +973,7 @@ private struct SettingsSections: View {
 
         if category == nil || category == .storage {
             Section {
-                LabeledContent("解密结果占用") {
+                LabeledContent("处理结果占用") {
                     Text(session.outputSizeText)
                         .foregroundStyle(accent.muted)
                 }
@@ -962,7 +985,7 @@ private struct SettingsSections: View {
                     session.requestCleanup()
                 } label: {
                     Label(
-                        session.isCleaning ? "清理中…" : "清理全部结果文件",
+                        session.isCleaning ? "清理中…" : "清理结果与副本文件",
                         systemImage: "trash"
                     )
                     .foregroundStyle(accent.danger)
@@ -974,7 +997,7 @@ private struct SettingsSections: View {
                 )
                 // 确认框锚在清理按钮上，iPad 上弹出位置跟随按钮
                 .confirmationDialog(
-                    "清理全部结果文件？",
+                    "清理结果与副本文件？",
                     isPresented: $session.showingCleanupConfirm,
                     titleVisibility: .visible
                 ) {

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,11 +67,15 @@ internal val SdTabs = listOf(
 internal fun PhoneBottomNav(
     pal: SdPalette,
     tab: Int,
+    compact: Boolean = false,
     onTabChange: (Int) -> Unit,
 ) {
     val reduced = rememberReducedMotion()
+    // 横屏紧凑：胶囊 64→56、格高 56→48，给内容让高度
+    val cellH = if (compact) 48.dp else 56.dp
     GlassSurface(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = if (compact) 56.dp else 64.dp)
             .shadow(12.dp, MochiCapsule),
         shape = MochiCapsule,
         emphasis = GlassEmphasis.Regular,
@@ -90,7 +95,7 @@ internal fun PhoneBottomNav(
             // 选中底块：弹簧滑到当前页，不硬切
             Box(
                 Modifier.offset { pillX }
-                    .width(cellW).heightIn(min = 56.dp)
+                    .width(cellW).heightIn(min = cellH)
                     .clip(MochiCapsule).background(pal.selBg)
             )
             Row(
@@ -109,7 +114,7 @@ internal fun PhoneBottomNav(
                         sdSpringColor(reduced), label = "tabFg",
                     )
                     Row(
-                        Modifier.weight(1f).heightIn(min = 56.dp)
+                        Modifier.weight(1f).heightIn(min = cellH)
                             .clip(MochiCapsule)
                             .semantics {
                                 selected = sel
@@ -269,14 +274,19 @@ internal fun StatusLine(
         report.verdict == SaveDecryptEngine.Verdict.OLD_ENCRYPTED -> pal.warnText
         else -> pal.danger
     }
-    // 大字体下三段状态文案自动换行，不截断（FlowRow）
+    // 实底胶囊承载：此前无底悬浮压滚动内容，文字互相打架
+    // （night207 真问题 1）。大字体三段自动换行不截断。
     FlowRow(
         Modifier.fillMaxWidth()
+            .shadow(6.dp, MochiCapsule)
+            .clip(MochiCapsule)
+            .background(pal.panelBg)
+            .border(1.dp, pal.border, MochiCapsule)
             .semantics {
                 contentDescription = "$stateText，$queueText，$integrityText"
             }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         AnimatedContent(

@@ -11,7 +11,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -106,25 +106,29 @@ internal fun DecryptPane(
     val busy = processing || picking || cleaning || shareBusy
     val canStart = !busy && !scanning && runnableCount > 0 && !keyInvalid
 
+    // 横屏矮屏：悬浮层全套压缩（主按钮 48、信任行隐藏、
+    // 底栏 inset 由 AppRoot 减小），内容不被吃掉大半屏。
+    val shortHeight = LocalConfiguration.current.screenHeightDp < 500
     // 列表全幅滚到悬浮底栏胶囊底下（玻璃采样模糊真实内容），
     // 主按钮悬浮在胶囊上方，列表末尾按占高留白能滚出。
     Box(Modifier.fillMaxSize().imePadding()) {
         LazyColumn(
             Modifier.fillMaxSize()
                 .padding(horizontal = 24.dp)
-                .padding(top = 16.dp),
+                .padding(top = if (shortHeight) 8.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                bottom = LocalSdBottomInset.current + 112.dp,
+                bottom = LocalSdBottomInset.current +
+                    if (shortHeight) 72.dp else 128.dp,
             ),
         ) {
             item {
-                Box(Modifier.sdRise(0)) {
+                Box(Modifier.sdRise(0, "decrypt-header")) {
                     DecryptHeader(pal, encryptMode, pickEnabled = !busy, cb.onPick)
                 }
             }
             item {
-                Box(Modifier.sdRise(1)) {
+                Box(Modifier.sdRise(1, "decrypt-segment")) {
                     SdSegmented(
                         options = listOf("解密", "加密"),
                         selected = if (encryptMode) 1 else 0,
@@ -133,7 +137,7 @@ internal fun DecryptPane(
                 }
             }
             item {
-                Box(Modifier.sdRise(2)) {
+                Box(Modifier.sdRise(2, "decrypt-status")) {
                     StatusModule(
                         pal, queue, selected, encryptMode, processing,
                         picking, progress, progressStage,
@@ -141,7 +145,7 @@ internal fun DecryptPane(
                 }
             }
             item {
-                Box(Modifier.sdRise(3)) {
+                Box(Modifier.sdRise(3, "decrypt-content")) {
                     ContentModule(
                         pal, queue, selected, encryptMode, exportMcWorld,
                         disabled = busy || scanning, cb,
@@ -164,7 +168,7 @@ internal fun DecryptPane(
                 }
             }
             item {
-                Box(Modifier.sdRise(6)) {
+                Box(Modifier.sdRise(6, "decrypt-options")) {
                     OptionsModule(
                         pal, encryptMode, keyInput, keyInvalid, exportMcWorld,
                         notifyWhenDone, enabled = !busy, cb,
@@ -177,38 +181,48 @@ internal fun DecryptPane(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = LocalSdBottomInset.current + 16.dp)
+                .padding(
+                    bottom = LocalSdBottomInset.current +
+                        if (shortHeight) 8.dp else 16.dp
+                )
         ) {
         val allDone = queue.isNotEmpty() && finished.isNotEmpty() &&
             queue.none {
                 it.state == ItemState.WAITING || it.state == ItemState.RUNNING
             }
+        val primaryMinH = if (shortHeight) 48.dp else 56.dp
         when {
             processing -> SdGhostButton(
-                "取消处理", pal, modifier = Modifier.fillMaxWidth(),
+                "取消处理", pal, danger = true,
+                modifier = Modifier.fillMaxWidth(),
             ) { cb.onCancel() }
             allDone && runnableCount == 0 -> SdPrimaryButton(
-                shareButtonText(finished), modifier = Modifier.fillMaxWidth(),
+                shareButtonText(finished), pal,
+                modifier = Modifier.fillMaxWidth(), minHeight = primaryMinH,
             ) { cb.onShareResults(finished.mapNotNull { it.resultFile }) }
             else -> SdPrimaryButton(
-                startButtonText(runnableCount, encryptMode),
+                startButtonText(runnableCount, encryptMode), pal,
                 enabled = canStart, modifier = Modifier.fillMaxWidth(),
+                minHeight = primaryMinH,
             ) { cb.onStart() }
         }
-        BoxWithConstraints {
-            if (maxHeight >= 560.dp) {
-                Spacer(Modifier.height(12.dp))
+        if (!shortHeight) {
+            Spacer(Modifier.height(12.dp))
+            // 信任行实底胶囊：此前无底悬浮压滚动内容文字打架
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    Modifier.clip(MochiCapsule)
+                        .background(pal.panelBg)
+                        .border(1.dp, pal.border, MochiCapsule)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SdGlyph(SdIcon.SHIELD, pal.muted, Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("本地离线处理", color = pal.muted, fontSize = 13.sp)
-            Spacer(Modifier.width(16.dp))
-            SdGlyph(SdIcon.LOCK, pal.muted, Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("本地离线处理", color = pal.muted, fontSize = 13.sp)
+                    Spacer(Modifier.width(16.dp))
+                    SdGlyph(SdIcon.LOCK, pal.muted, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("不上传服务器", color = pal.muted, fontSize = 13.sp)
                 }
             }
@@ -239,12 +253,19 @@ private fun DecryptHeader(
         Column(Modifier.weight(1f)) {
             Text(
                 if (encryptMode) "加密" else "解密",
-                color = pal.text, fontSize = 36.sp,
+                color = pal.text,
+                fontSize = if (LocalConfiguration.current.screenHeightDp < 500) {
+                    28.sp
+                } else {
+                    36.sp
+                },
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
             )
             Text(
-                "存档解密 · 支持 .zip / .mcworld",
-                color = pal.muted, fontSize = 13.sp, maxLines = 2,
+                // 副题随模式走且够短：大字体小屏不断「支/持」
+                if (encryptMode) "支持 .mcworld / .zip"
+                else "支持 .zip / .mcworld",
+                color = pal.muted, fontSize = 13.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -290,7 +311,8 @@ private fun StatusModule(
             val processed = queue.count {
                 it.state == ItemState.DONE || it.state == ItemState.FAILED
             }
-            if (processed == 0) 0.12f else processed.toFloat() / queue.size
+            // 真值：还没处理就是 0%，不造假 12%
+            processed.toFloat() / queue.size
         }
     }
     val reduced = rememberReducedMotion()
@@ -308,7 +330,7 @@ private fun StatusModule(
     val title = when {
         picking -> "正在读取存档…"
         processing -> if (encryptMode) "正在加密中…" else "正在解密中…"
-        done > 0 && waiting > 0 -> "已完成 $done 个，还有 $waiting 个待处理"
+        done > 0 && waiting > 0 -> "已完成 $done 个 · 待处理 $waiting 个"
         done > 0 && (failed > 0 || blockedWaiting > 0) -> "部分完成"
         done > 0 -> "处理完成"
         failed > 0 && waiting == 0 -> "处理未完成"
@@ -710,7 +732,7 @@ internal fun QueueModule(
         }
         Spacer(Modifier.height(12.dp))
         queue.forEachIndexed { index, item ->
-            Box(Modifier.sdStagger(index)) {
+            Box(Modifier.sdStagger(index, "queue-${item.id}")) {
                 QueueRow(
                     pal, item, item.id == selected?.id, encryptMode,
                     processing, removeEnabled, cb,

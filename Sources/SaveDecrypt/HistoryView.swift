@@ -147,6 +147,9 @@ private struct HistoryList: View {
     let showsDetailLinks: Bool
     /// 手机 zoom 转场命名空间；iPad 右栏详情不走转场传 nil
     var zoomNamespace: Namespace.ID? = nil
+    /// 记录行首次入场逐条上浮。旧写法以 count 为 animation
+    /// value，首屏行以终值出现、stagger 触发不到
+    @State private var rowsAppeared = false
 
     static func filtered(_ records: [DecryptRecord], query: String) -> [DecryptRecord] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
@@ -167,7 +170,7 @@ private struct HistoryList: View {
                 ContentUnavailableView {
                     Label("暂无记录", systemImage: "clock.arrow.circlepath")
                 } description: {
-                    Text("解密过的存档会出现在这里，点进去可以再次保存或分享。")
+                    Text("处理过的存档会出现在这里，点进去可以再次保存或分享。")
                         .foregroundStyle(accent.muted)
                 }
                 .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
@@ -178,12 +181,12 @@ private struct HistoryList: View {
                 List {
                     ForEach(Array(filteredRecords.enumerated()), id: \.element.id) { index, record in
                         row(record)
-                            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
-                            .animation(
-                                SDMotion.animation(reduceMotion: reduceMotion)
-                                    .delay(reduceMotion ? 0 : Double(min(index, 8)) * 0.03),
-                                value: filteredRecords.count
+                            .entrance(
+                                rowsAppeared,
+                                delay: Double(min(index, 8)) * 0.03,
+                                reduceMotion: reduceMotion
                             )
+                            .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
                     }
                     .onDelete { offsets in
                         // 先收集再确认：逐个删会让下标错位，
@@ -212,6 +215,13 @@ private struct HistoryList: View {
             SDMotion.animation(reduceMotion: reduceMotion),
             value: filteredRecords.isEmpty
         )
+        .onAppear {
+            if reduceMotion {
+                rowsAppeared = true
+            } else if !rowsAppeared {
+                withAnimation(SDMotion.entrance) { rowsAppeared = true }
+            }
+        }
         .searchable(text: $session.searchText, prompt: "搜索文件名")
         .scrollContentBackground(.hidden)
         .background(accent.paper.ignoresSafeArea())
@@ -449,19 +459,21 @@ struct RecordDetailView: View {
                             .foregroundStyle(accent.text)
                     }
                     .disabled(session.deleteDisabled)
-                    Text("可以存到「文件」、发给朋友，或直接用 Minecraft 打开导入。")
+                    Text(record.outputFileName?.lowercased().hasSuffix(".mcworld") == true
+                        ? "可以存到「文件」、发给朋友，或直接用 Minecraft 打开导入。"
+                        : "可以存到「文件」或发给朋友。.zip 结果不能直接用 Minecraft 打开导入。")
                         .font(.footnote)
                         .foregroundStyle(accent.muted)
                 } else if record.succeeded, record.existingOutputURL != nil {
                     Label("结果文件已被同名文件取代", systemImage: "doc.questionmark")
                         .foregroundStyle(accent.muted)
-                    Text("同名文件大小与这条记录不符，不是这条记录生成的那份，所以不在这里分享。重新解密一次后就能再次保存。")
+                    Text("同名文件大小与这条记录不符，不是这条记录生成的那份，所以不在这里分享。重新处理一次后就能再次保存。")
                         .font(.footnote)
                         .foregroundStyle(accent.muted)
                 } else if record.succeeded {
                     Label("结果文件已不在本机", systemImage: "doc.questionmark")
                         .foregroundStyle(accent.muted)
-                    Text("结果文件可能已在设置里被清理，或这条是旧版本留下的记录。重新解密一次后就能在这里再次保存。")
+                    Text("结果文件可能已在设置里被清理，或这条是旧版本留下的记录。重新处理一次后就能在这里再次保存。")
                         .font(.footnote)
                         .foregroundStyle(accent.muted)
                 } else {

@@ -47,6 +47,7 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -57,7 +58,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,9 +75,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import io.github.neoruaa.glasmio.glass.GlassEmphasis
-import io.github.neoruaa.glasmio.ui.GlasmioButton
-import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioSegmentedControl
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import ui.feice.mochi.basic.MochiSurface
@@ -238,8 +240,11 @@ internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
     val rowD = sdBlend(cardD, raisedD, 0.45f)
     val basesL = listOf(paperL, cardL, raisedL, inputL, selL)
     val basesD = listOf(paperD, cardD, raisedD, inputD, selD)
-    val chipsL = listOf(cardL, paperL, rowL)
-    val chipsD = listOf(cardD, paperD, rowD)
+    // 芯片合成底须含全部真实落点：卡/画布/内容行/选中底。
+    // muted 芯片（未检测/等待）此前走 plain 不算芯片底，自定义
+    // 浅黄绿时对内容行底最低 4.24（night207 theme-perf 复算）。
+    val chipsL = listOf(cardL, paperL, rowL, selL)
+    val chipsD = listOf(cardD, paperD, rowD, selD)
 
     fun textLight(base: Color) =
         sdAdjust(base, Color.Black, basesL, chipsL)
@@ -271,8 +276,8 @@ internal fun sdDeriveAccent(id: String, name: String, line: Color): SdAccent {
         borderDark = borderD,
         inkLight = plainLight(surface(0.50f, 0.34f, 0.125f)),
         inkDark = plainDark(surface(0.45f, 0.30f, 0.920f)),
-        mutedLight = plainLight(surface(0.38f, 0.26f, 0.355f)),
-        mutedDark = plainDark(surface(0.36f, 0.24f, 0.685f)),
+        mutedLight = textLight(surface(0.38f, 0.26f, 0.355f)),
+        mutedDark = textDark(surface(0.36f, 0.24f, 0.685f)),
         glassLight = sdBlend(cardL, line, 0.10f),
         glassDark = sdBlend(cardD, line, 0.14f),
         successLight = textLight(Color(0xFF1E6B4F)),
@@ -375,15 +380,59 @@ internal fun sdPalette(
 @Composable
 internal fun rememberReducedMotion(): Boolean {
     val ctx = LocalContext.current
-    return try {
-        Settings.Global.getFloat(
-            ctx.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-        ) == 0f
-    } catch (_: Exception) {
-        false
+    // 真缓存：此前每次重组都查 ContentResolver（跨进程 IPC），
+    // 列表滚动+进度更新时每帧多次（night207 theme-perf）。
+    return remember(ctx) {
+        try {
+            Settings.Global.getFloat(
+                ctx.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
     }
 }
+
+/**
+ * 主题切换过渡：预设/深浅切换时整套表面色渐变，不硬切
+ * （night207：点色块 90ms 中帧已与终态逐像素相同）。
+ * 自定义滑杆拖动时目标连续变化，320ms tween 平滑跟随。
+ */
+@Composable
+internal fun sdAnimatedPalette(dark: Boolean, accent: SdAccent): SdPalette {
+    val target = sdPalette(dark, accent)
+    val reduced = rememberReducedMotion()
+    val spec = if (reduced) tween<Color>(160) else tween<Color>(320)
+    @Composable fun anim(c: Color, label: String): Color =
+        animateColorAsState(c, spec, label = label).value
+    return SdPalette(
+        appBg = anim(target.appBg, "palAppBg"),
+        panelBg = anim(target.panelBg, "palPanelBg"),
+        raisedBg = anim(target.raisedBg, "palRaisedBg"),
+        border = anim(target.border, "palBorder"),
+        text = anim(target.text, "palText"),
+        muted = anim(target.muted, "palMuted"),
+        accent = anim(target.accent, "palAccent"),
+        accentText = anim(target.accentText, "palAccentText"),
+        line = anim(target.line, "palLine"),
+        lineSoft = anim(target.lineSoft, "palLineSoft"),
+        selBg = anim(target.selBg, "palSelBg"),
+        inputBg = anim(target.inputBg, "palInputBg"),
+        glassBg = anim(target.glassBg, "palGlassBg"),
+        warnBg = anim(target.warnBg, "palWarnBg"),
+        warnText = anim(target.warnText, "palWarnText"),
+        danger = anim(target.danger, "palDanger"),
+        success = anim(target.success, "palSuccess"),
+        controlBorder = anim(target.controlBorder, "palControlBorder"),
+    )
+}
+
+/** 禁用态吞触摸层：消费全部指针事件但不进可点语义（读屏只念禁用）。 */
+internal fun Modifier.sdSwallowTouch(): Modifier =
+    this.pointerInput(Unit) {
+        detectTapGestures(onPress = { tryAwaitRelease() })
+    }
 
 /**
  * 弹簧动画口径（kotiya 2026-12-28：页面要有弹簧动画）：
@@ -412,12 +461,20 @@ internal fun sdSpringColor(reduced: Boolean): FiniteAnimationSpec<Color> =
  * 列表/卡片逐项弹簧浮现：错峰上移+淡入（stagger）。
  * 每次进入组合播一次；减少动态直接显示。
  */
+// 已播过的 stagger 键（进程内）：LazyColumn 行滚出再滚回、
+// 切页再回来都不重播上浮（night207 theme-perf）。
+private val sdStaggerSeen = mutableSetOf<String>()
+
 @Composable
-internal fun Modifier.sdStagger(index: Int): Modifier {
+internal fun Modifier.sdStagger(index: Int, key: String? = null): Modifier {
     val reduced = rememberReducedMotion()
-    val progress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!reduced) {
+    val alreadySeen = key != null && key in sdStaggerSeen
+    val progress = remember(key) {
+        Animatable(if (reduced || alreadySeen) 1f else 0f)
+    }
+    LaunchedEffect(key) {
+        if (key != null) sdStaggerSeen.add(key)
+        if (!reduced && !alreadySeen) {
             delay((index.coerceAtMost(8)) * 45L)
             progress.animateTo(
                 1f,
@@ -436,7 +493,8 @@ internal fun Modifier.sdStagger(index: Int): Modifier {
 
 /** 兼容旧调用：首屏逐项浮现同 sdStagger。 */
 @Composable
-internal fun Modifier.sdRise(index: Int): Modifier = sdStagger(index)
+internal fun Modifier.sdRise(index: Int, key: String? = null): Modifier =
+    sdStagger(index, key)
 
 /** 卡片展开/收起：弹簧高度+淡入，减少动态只淡入。 */
 @Composable
@@ -495,9 +553,11 @@ internal fun KeyToothLines(
         val w = size.width
         val h = size.height
         // 两根线：粗线带钥匙齿，细线陪跑；控制点李萨如游走
+        // 线只作背景游荡：alpha 压低不穿正文抢读（此前 0.95 粗线
+        // 直接压标题/正文，night207 真问题 5）。
         val specs = listOf(
-            Triple(3f, 0.95f, 0f),
-            Triple(1.6f, 0.7f, 2.3f),
+            Triple(2.4f, 0.38f, 0f),
+            Triple(1.3f, 0.26f, 2.3f),
         )
         specs.forEachIndexed { lineIndex, (widthDp, alpha, seed) ->
             val speed = if (lineIndex == 0) 1f else 1.37f
@@ -531,7 +591,7 @@ internal fun KeyToothLines(
             if (lineIndex == 0) {
                 listOf(2, 4, 6).forEach { i ->
                     val p = pts[i]
-                    val tooth = 26.dp.toPx()
+                    val tooth = 15.dp.toPx()
                     val toothPath = Path().apply {
                         moveTo(p.x, p.y)
                         lineTo(p.x, p.y + tooth)
@@ -892,47 +952,81 @@ internal fun SdChip(text: String, color: Color, pal: SdPalette) {
     }
 }
 
+/**
+ * 主按钮实底派生色：此前 Glasmio prominent 在页内采空 backdrop，
+ * 禁用态变中灰+白字 72% 对比约 3.4（night207 真问题 14）。
+ * 实底 deep 白字 ≥4.85；禁用 raised 底 + muted 字 ≥4.75，
+ * 一眼禁用且读得清。
+ */
 @Composable
 internal fun SdPrimaryButton(
     label: String,
+    pal: SdPalette,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    minHeight: Dp = 56.dp,
     onClick: () -> Unit,
 ) {
-    GlasmioButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 56.dp),
-        emphasis = GlassEmphasis.Prominent,
-        size = GlasmioButtonSize.Large,
-        enabled = enabled,
+    val reduced = rememberReducedMotion()
+    val bg by animateColorAsState(
+        if (enabled) pal.accent else pal.raisedBg,
+        sdSpringColor(reduced), label = "primaryBg",
+    )
+    Box(
+        modifier.heightIn(min = minHeight)
+            .shadow(if (enabled) 4.dp else 0.dp, MochiCapsule)
+            .clip(MochiCapsule)
+            .background(bg)
+            .border(1.dp, if (enabled) pal.accent else pal.border, MochiCapsule)
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-            color = Color.White.copy(alpha = if (enabled) 1f else 0.72f),
+            color = if (enabled) Color.White else pal.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
+/**
+ * 页内次按钮实底派生色：此前 Glasmio Regular 在页内采空
+ * backdrop 恒渲染中灰（约 RGB133）、与主题无关像禁用态
+ * （night207 真问题 2）。改 raised 实底 + 派生边框，
+ * 七预设/深浅都随主题；danger 时文字走 danger 派生色。
+ */
 @Composable
 internal fun SdGhostButton(
     label: String,
     pal: SdPalette,
     enabled: Boolean = true,
+    danger: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    GlasmioButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp),
-        emphasis = GlassEmphasis.Regular,
-        size = GlasmioButtonSize.Large,
-        enabled = enabled,
+    val reduced = rememberReducedMotion()
+    val bg by animateColorAsState(
+        pal.raisedBg, sdSpringColor(reduced), label = "ghostBg",
+    )
+    Box(
+        modifier.heightIn(min = 48.dp)
+            .clip(MochiCapsule)
+            .background(bg)
+            .border(1.dp, pal.controlBorder, MochiCapsule)
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             label, fontSize = 15.sp, maxLines = 1,
-            color = if (enabled) pal.text else pal.muted,
+            fontWeight = FontWeight.Bold,
+            color = when {
+                !enabled -> pal.muted
+                danger -> pal.danger
+                else -> pal.text
+            },
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -953,13 +1047,16 @@ internal fun SdSegmented(
             onSelected = onSelect,
             modifier = Modifier.fillMaxWidth()
                 .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
-            height = 48.dp,
+            // 库内选项比传入高度矮 4dp：传 52 命中才达 48
+            height = 52.dp,
         )
         if (!enabled) {
             Box(
-                Modifier.matchParentSize()
-                    .semantics { contentDescription = "当前不可切换模式" }
-                    .clickable(role = Role.Button) {}
+                Modifier.matchParentSize().sdSwallowTouch()
+                    .semantics {
+                        disabled()
+                        contentDescription = "当前不可切换模式"
+                    }
             )
         }
     }
@@ -1004,12 +1101,16 @@ internal fun SdSwitchRow(
                 checked = checked,
                 onCheckedChange = { if (enabled) onCheckedChange(it) },
                 onTintColor = pal.accent,
+                // 整行已是 Switch 语义，内层开关清语义防读屏重复聚焦小节点
                 modifier = Modifier
                     .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-                    .semantics { contentDescription = "${title}开关" },
+                    .clearAndSetSemantics {},
             )
             if (!enabled) {
-                Box(Modifier.matchParentSize().clickable(role = Role.Switch) {})
+                Box(
+                    Modifier.matchParentSize().sdSwallowTouch()
+                        .semantics { disabled() }
+                )
             }
         }
     }
@@ -1097,12 +1198,13 @@ internal fun SdDialog(
                         if (confirmLabel != null && onConfirm != null) {
                             if (confirmDanger) {
                                 SdGhostButton(
-                                    confirmLabel, pal,
+                                    confirmLabel, pal, danger = true,
                                     modifier = Modifier.weight(1f),
                                 ) { onConfirm() }
                             } else {
                                 SdPrimaryButton(
-                                    confirmLabel, modifier = Modifier.weight(1f),
+                                    confirmLabel, pal,
+                                    modifier = Modifier.weight(1f),
                                 ) { onConfirm() }
                             }
                         }

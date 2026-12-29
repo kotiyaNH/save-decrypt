@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.Slider
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.SliderDefaults
@@ -224,7 +223,7 @@ internal fun SettingsPane(
 
         SettingsSection(pal, "存储管理") {
             StorageRow(
-                pal, "解密结果占用",
+                pal, "结果文件占用",
                 resultsSize?.let { formatSize(it) } ?: "计算中…",
             )
             SdDivider(pal)
@@ -234,7 +233,7 @@ internal fun SettingsPane(
             )
             Spacer(Modifier.height(12.dp))
             SdGhostButton(
-                "清理全部结果文件", pal,
+                "清理全部结果与副本", pal, danger = true,
                 enabled = !busy && resultsSize != null,
                 modifier = Modifier.fillMaxWidth(),
             ) { confirmCleanup = true }
@@ -331,7 +330,7 @@ internal fun SettingsPane(
     if (confirmCleanup) {
         SdDialog(
             pal = pal,
-            title = "清理全部结果文件？",
+            title = "清理全部结果与副本？",
             onDismiss = { confirmCleanup = false },
             confirmLabel = "清理",
             confirmDanger = true,
@@ -344,7 +343,7 @@ internal fun SettingsPane(
             },
         ) {
             Text(
-                "将删除解密结果（${formatSize(resultsSize ?: 0)}）和待处理副本" +
+                "将删除结果文件（${formatSize(resultsSize ?: 0)}）和待处理副本" +
                     "（${formatSize(stagingSize ?: 0)}），历史记录保留，" +
                     "原始存档不受影响。",
                 color = pal.muted, fontSize = 14.sp,

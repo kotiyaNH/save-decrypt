@@ -82,6 +82,11 @@ final class DecryptSession: ObservableObject {
     private var isVisible = false
     private var runTask: Task<Void, Never>?
     private var cancelRequested = false
+    /// 进度节流：引擎每 20 个文件回调一次，每次写 @Published
+    /// state 会唤醒全部订阅视图；阶段文案没变且进度变化
+    /// <0.005 时不发布（与安卓同口径），整批主线程更新封顶
+    private var lastPublishedStep: String?
+    private var lastPublishedProgress = -1.0
     /// 面板/alert 消失动画进行中：这段时间里立刻补呈现下一个
     /// sheet/alert 会被系统吞掉，状态却卡在 true。过渡期内延后。
     private var presentationTransitioning = false
@@ -253,16 +258,10 @@ final class DecryptSession: ObservableObject {
     var progress: Double {
         if case .running(_, let value) = state { return value }
         guard !queue.isEmpty else { return 0 }
-        // 非运行态按队列真实构成算：追加待处理项后不能还停在
-        // 100%，切模式落回 idle 也不能掉回占位假装没完成过。
-        let processed = queue.filter { item in
-            switch item.status {
-            case .done, .failed, .blocked: return true
-            case .waiting, .running: return false
-            }
-        }.count
-        if processed == 0 { return 0.12 }
-        return Double(processed) / Double(queue.count)
+        // 非运行态只按真正生成结果的项算：没开始就是 0%，不造
+        // 12% 假进度；失败/被拦不推高百分比（部分完成就停在
+        // 真实完成比例）；追加待处理项后也不能还停在 100%。
+        return Double(doneCount) / Double(queue.count)
     }
 
     var statusTitle: String {
@@ -314,7 +313,7 @@ final class DecryptSession: ObservableObject {
         if picked == nil {
             return mode == .decrypt
                 ? "选择网易版存档 .zip / .mcworld，全程在本机处理"
-                : "选择国际版存档 .mcworld / .zip，加密回网易格式"
+                : "选择国际版存档 .mcworld / .zip，加密其中的 db 数据库文件"
         }
         if overallBlockedReason != nil {
             return "请移除被拦文件后重新选择，或切换模式后重试"
@@ -1314,6 +1313,15 @@ final class DecryptSession: ObservableObject {
         }
     }
 
+    /// 节流发布运行进度：阶段变化或进度变化 ≥0.005 才写 state。
+    private func publishProgress(step: String, progress: Double) {
+        guard step != lastPublishedStep
+            || abs(progress - lastPublishedProgress) >= 0.005 else { return }
+        lastPublishedStep = step
+        lastPublishedProgress = progress
+        state = .running(step: step, progress: progress)
+    }
+
     private func startDecrypt() {
         guard !queue.isEmpty, !isRunning, !isPicking, !JobGate.cleaning,
               !JobGate.confirmingCleanup, !presentationLocked,
@@ -1334,7 +1342,11 @@ final class DecryptSession: ObservableObject {
         JobGate.running = true
         cancelRequested = false
         state = .running(step: "准备中…", progress: 0.05)
-        // 切后台/锁屏时申请保活，完成通知能及时来
+        lastPublishedStep = nil
+        lastPublishedProgress = -1
+        // 切后台/锁屏只申请系统约 30 秒宽限保活：小存档能跑完
+        // 及时通知，大存档超时会被系统挂起、回前台续跑完才通知，
+        // 开关旁文案已如实说明，不承诺后台必达
         var backgroundID: UIBackgroundTaskIdentifier = .invalid
         backgroundID = UIApplication.shared.beginBackgroundTask {
             if backgroundID != .invalid {
@@ -1393,7 +1405,7 @@ final class DecryptSession: ObservableObject {
                             file: item.file,
                             exportAsMcWorld: runExportMcWorld
                         ) { step, progress in
-                            self.state = .running(
+                            self.publishProgress(
                                 step: total > 1 ? "（\(index + 1)/\(total)）\(step)" : step,
                                 progress: base + span * progress
                             )
@@ -1403,7 +1415,7 @@ final class DecryptSession: ObservableObject {
                             file: item.file,
                             keyText: runKey
                         ) { step, progress in
-                            self.state = .running(
+                            self.publishProgress(
                                 step: total > 1 ? "（\(index + 1)/\(total)）\(step)" : step,
                                 progress: base + span * progress
                             )

@@ -25,6 +25,7 @@ struct DecryptView: View {
                     DecryptHeader(session: session)
                         .entrance(appeared, delay: 0, reduceMotion: reduceMotion)
                     ModePicker(session: session)
+                        .entrance(appeared, delay: 0.04, reduceMotion: reduceMotion)
                     StatusModule(session: session)
                         .entrance(appeared, delay: 0.08, reduceMotion: reduceMotion)
                     ContentModule(session: session)
@@ -312,7 +313,7 @@ private struct DecryptHeader: View {
                         .accessibilityIdentifier("homeRoot")
                     Text(session.mode == .decrypt
                         ? "选择网易版存档 .zip / .mcworld，全程在本机处理"
-                        : "选择国际版存档 .mcworld / .zip，加密回网易格式")
+                        : "选择国际版存档 .mcworld / .zip，加密其中的 db 数据库文件")
                         .font(.subheadline)
                         .foregroundStyle(accent.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -419,6 +420,12 @@ private struct StatusModule: View {
                 .accessibilityLabel("状态：\(session.shellStatusText)")
                 .accessibilityIdentifier("statusBar")
         }
+        // 进度条出现/消失靠 isRunning 翻转触发 transition，
+        // 没这行 animation 就是硬切
+        .animation(
+            SDMotion.animation(reduceMotion: reduceMotion),
+            value: session.isRunning
+        )
         .sdCard()
     }
 
@@ -648,6 +655,10 @@ private struct IntegrityModule: View {
     @Environment(\.sdAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var session: DecryptSession
+    /// 检测条目入场：报告从无到有时逐条上浮。旧写法以
+    /// items.count 为 animation value，条目以终值首次出现、
+    /// 无变化可动画，stagger 永远触发不到
+    @State private var itemsAppeared = false
 
     private func conclusionColor(
         _ report: DecryptEngine.IntegrityReport
@@ -706,11 +717,10 @@ private struct IntegrityModule: View {
                 Divider().overlay(accent.border)
                 ForEach(Array(report.items.enumerated()), id: \.element.id) { index, item in
                     integrityItemRow(item)
-                        .transition(SDMotion.cardTransition(reduceMotion: reduceMotion))
-                        .animation(
-                            SDMotion.animation(reduceMotion: reduceMotion)
-                                .delay(reduceMotion ? 0 : Double(index) * 0.04),
-                            value: report.items.count
+                        .entrance(
+                            itemsAppeared,
+                            delay: Double(index) * 0.04,
+                            reduceMotion: reduceMotion
                         )
                 }
                 if session.queue.count > 1 {
@@ -782,6 +792,22 @@ private struct IntegrityModule: View {
             }
         }
         .sdCard()
+        .onAppear {
+            if report != nil { itemsAppeared = true }
+        }
+        .onChange(of: report != nil) { _, hasReport in
+            // 报告到达才逐条入场；报告消失（换到未检项）复位，
+            // 下一份报告到达时重新 stagger
+            if hasReport {
+                if reduceMotion {
+                    itemsAppeared = true
+                } else {
+                    withAnimation(SDMotion.entrance) { itemsAppeared = true }
+                }
+            } else {
+                itemsAppeared = false
+            }
+        }
     }
 
     private func integrityItemRow(
@@ -918,8 +944,14 @@ private struct QueueRows: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onTapGesture { withSDSpring(reduceMotion: reduceMotion) { session.select(item) } }
+        // 整行点选必须对 VoiceOver 可达：手势本身不进无障碍树，
+        // 补 button trait + accessibilityAction，VO 双击即选中；
+        // 行内移除按钮仍是独立元素可达
         .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction {
+            withSDSpring(reduceMotion: reduceMotion) { session.select(item) }
+        }
         .accessibilityHint("点按选中，详情显示这个文件")
     }
 
@@ -1004,6 +1036,10 @@ private struct OptionsModule: View {
             }
             .frame(minHeight: 44)
             .disabled(session.optionsDisabled)
+            Text("大存档处理时间长时，切到后台或锁屏会被系统暂停，通知要等回到应用处理完才发；处理时请尽量留在应用内。")
+                .font(.footnote)
+                .foregroundStyle(accent.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion), value: session.mode

@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -121,7 +122,11 @@ class MainActivity : ComponentActivity() {
             val accent = remember(accentId, customArgb) {
                 sdAccentById(accentId, customArgb)
             }
-            val pal = sdPalette(dark, accent)
+            // 主题/深浅切换整套表面色渐变过渡，不硬切
+            val pal = sdAnimatedPalette(dark, accent)
+            val animatedDeep by animateColorAsState(
+                accent.deep, tween(320), label = "accentDeep",
+            )
             SideEffect {
                 // 状态/导航栏底随主题画布，不写死暖黑/奶油
                 val bar = AndroidColor.rgb(
@@ -140,14 +145,14 @@ class MainActivity : ComponentActivity() {
             // Mochi 正文令牌种子用线条色，静态配色不取壁纸色。
             GlasmioTheme(
                 isDark = dark,
-                colorScheme = glasmioColorScheme(dark, accent.deep),
+                colorScheme = glasmioColorScheme(dark, animatedDeep),
                 colors = GlassColors(
                     isDark = dark,
-                    accent = accent.deep,
+                    accent = animatedDeep,
                     content = pal.text,
                     secondaryContent = pal.muted,
                     container = pal.glassBg.copy(alpha = 0.72f),
-                    prominentContainer = accent.deep.copy(alpha = 1.0f),
+                    prominentContainer = animatedDeep.copy(alpha = 1.0f),
                     subtleStroke = pal.border,
                     groupedBackground = pal.appBg,
                     elevatedBackground = pal.panelBg,
@@ -1124,10 +1129,15 @@ private fun AppRoot(
             val imeVisible = WindowInsets.ime.getBottom(density) > 0
             // 底栏占高（状态行+胶囊+边距，大字体同步加大）：内容全幅
             // 滚到胶囊底下供玻璃采样模糊，滚动末尾按此留白。
-            val bottomInset = if (tablet || imeVisible) 0.dp else
-                (124 + ((density.fontScale - 1f).coerceAtLeast(0f) * 80)).dp
             val shellMaxWidth = maxWidth
             val shellLandscape = maxWidth > maxHeight
+            // 横屏悬浮层压缩：状态胶囊+紧凑底栏约 104dp，
+            // 竖屏约 132dp（状态胶囊加底后同步加大留白）。
+            val fontExtra =
+                ((density.fontScale - 1f).coerceAtLeast(0f) * 80).dp
+            val bottomInset = if (tablet || imeVisible) 0.dp
+            else if (shellLandscape) 104.dp + fontExtra
+            else 132.dp + fontExtra
             CompositionLocalProvider(LocalSdBottomInset provides bottomInset) {
                 GlasmioBackdropHost(
                     modifier = Modifier.fillMaxSize(),
@@ -1196,15 +1206,24 @@ private fun AppRoot(
                                     .widthIn(max = 560.dp)
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
-                                    .padding(bottom = 12.dp)
+                                    .padding(
+                                        bottom = if (shellLandscape) 8.dp
+                                        else 12.dp
+                                    )
                             ) {
                                 StatusLine(
                                     pal, queue, selected, encryptMode, processing,
                                     picking, cleaning, progressFraction,
                                     progressStage, autoIntegrityCheck,
                                 )
-                                Spacer(Modifier.height(8.dp))
-                                PhoneBottomNav(pal, tab) { tab = it }
+                                Spacer(
+                                    Modifier.height(
+                                        if (shellLandscape) 6.dp else 8.dp
+                                    )
+                                )
+                                PhoneBottomNav(
+                                    pal, tab, compact = shellLandscape,
+                                ) { tab = it }
                             }
                         }
                     },

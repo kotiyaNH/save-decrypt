@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,8 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -52,7 +58,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import java.io.File
@@ -168,13 +173,27 @@ internal fun RecordsPane(
             Spacer(Modifier.height(8.dp))
             KeyToothMark(pal)
             Spacer(Modifier.height(16.dp))
-            MochiTextField(
+            // 自有派生色搜索框：Mochi 占位字深色下几乎看不见
+            // （night207 真问题 13），且内层语义节点过小。
+            OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "搜索文件名",
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                placeholder = { Text("搜索文件名", color = pal.muted) },
+                leadingIcon = {
+                    SdGlyph(SdIcon.SEARCH, pal.muted, Modifier.size(20.dp))
+                },
                 singleLine = true,
-                error = null,
+                shape = RoundedCornerShape(28.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = pal.accentText,
+                    unfocusedBorderColor = pal.border,
+                    focusedContainerColor = pal.raisedBg,
+                    unfocusedContainerColor = pal.raisedBg,
+                    focusedTextColor = pal.text,
+                    unfocusedTextColor = pal.text,
+                    cursorColor = pal.accentText,
+                ),
             )
             Spacer(Modifier.height(16.dp))
             when {
@@ -199,15 +218,17 @@ internal fun RecordsPane(
                         itemsIndexed(filtered, key = { _, it -> it.id }) { index, record ->
                             val checked = selectedIds.contains(record.id)
                             Row(
-                                Modifier.fillMaxWidth().sdStagger(index)
+                                Modifier.fillMaxWidth().sdStagger(index, "record-${record.id}")
                                     .clip(MochiRoundedRectangle(16.dp))
                                     .background(
                                         if (editing && checked) pal.selBg
                                         else pal.panelBg
                                     )
                                     .semantics {
-                                        selected = checked
-                                        contentDescription = record.name
+                                        if (editing) selected = checked
+                                        contentDescription =
+                                            if (editing) "选择 ${record.name}"
+                                            else record.name
                                     }
                                     .clickable(role = Role.Button) {
                                         if (editing) {
@@ -225,6 +246,9 @@ internal fun RecordsPane(
                             ) {
                                 if (editing) {
                                     Checkbox(
+                                        // 整行已承载选中语义，复选框清语义
+                                        // 防读屏聚焦 24dp 小节点无标签
+                                        modifier = Modifier.clearAndSetSemantics {},
                                         checked = checked,
                                         onCheckedChange = { value ->
                                             if (value) selectedIds.add(record.id)
@@ -266,10 +290,13 @@ internal fun RecordsPane(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                SdGlyph(
-                                    SdIcon.CHEVRON, pal.muted,
-                                    Modifier.size(20.dp),
-                                )
+                                // 编辑态是勾选不是进详情，不显右箭头
+                                if (!editing) {
+                                    SdGlyph(
+                                        SdIcon.CHEVRON, pal.muted,
+                                        Modifier.size(20.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -278,6 +305,7 @@ internal fun RecordsPane(
                             Spacer(Modifier.height(12.dp))
                             SdGhostButton(
                                 "删除选中的 ${selectedIds.size} 条", pal,
+                                danger = true,
                                 enabled = selectedIds.isNotEmpty() && deleteEnabled,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -358,9 +386,13 @@ private fun RecordDetail(
     val verified = remember(record.id, record.resultSize, refreshTick) {
         verifiedResultFile(context, record)
     }
+    // 矮屏（360×640）紧凑间距：删除钮首屏完整露出，
+    // 不被状态胶囊+底栏压住（night207 真问题 10）。
+    val compact = LocalConfiguration.current.screenHeightDp < 700
+    val gap = if (compact) 12.dp else 16.dp
     Column(
         Modifier.fillMaxSize().imePadding()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .padding(horizontal = 24.dp, vertical = if (compact) 8.dp else 16.dp)
             .verticalScroll(rememberScrollState())
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,12 +406,13 @@ private fun RecordDetail(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                "记录详情", color = pal.text, fontSize = 28.sp,
+                "记录详情", color = pal.text,
+                fontSize = if (compact) 24.sp else 28.sp,
                 fontFamily = SdOrange.Serif, fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(16.dp))
-        SdCard(pal, Modifier.sdStagger(0)) {
+        Spacer(Modifier.height(gap))
+        SdCard(pal, Modifier.sdStagger(0, "detail-${record.id}")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SdGlyph(
                     if (record.succeeded) SdIcon.CHECK else SdIcon.ERROR,
@@ -389,7 +422,11 @@ private fun RecordDetail(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(
-                        if (record.succeeded) "转换成功" else "转换失败",
+                        when {
+                            !record.succeeded -> "处理失败"
+                            verified == null -> "处理成功（结果已删）"
+                            else -> "处理成功"
+                        },
                         color = pal.text, fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -404,22 +441,22 @@ private fun RecordDetail(
                 Text(record.error, color = pal.danger, fontSize = 14.sp)
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(gap))
         SdCard(pal) {
-            DetailRow(pal, "转换时间", timeFormat.format(Date(record.timeMillis)))
-            DetailRow(pal, "源文件", record.sourceName.ifEmpty { "—" })
+            DetailRow(pal, compact, "处理时间", timeFormat.format(Date(record.timeMillis)))
+            DetailRow(pal, compact, "源文件", record.sourceName.ifEmpty { "—" })
             DetailRow(
-                pal, "源大小",
+                pal, compact, "源大小",
                 if (record.sourceSize > 0) formatSize(record.sourceSize) else "—",
             )
-            DetailRow(pal, "结果文件", record.resultName.ifEmpty { "—" })
+            DetailRow(pal, compact, "结果文件", record.resultName.ifEmpty { "—" })
             DetailRow(
-                pal, "结果大小",
+                pal, compact, "结果大小",
                 if (record.resultSize > 0) formatSize(record.resultSize) else "—",
             )
-            DetailRow(pal, "结果状态", resultFileStatusText(record), last = true)
+            DetailRow(pal, compact, "结果状态", resultFileStatusText(record), last = true)
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(gap))
         if (verified != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SdGhostButton("保存到…", pal, modifier = Modifier.weight(1f)) {
@@ -434,7 +471,7 @@ private fun RecordDetail(
             Spacer(Modifier.height(12.dp))
         }
         SdGhostButton(
-            "删除这条记录", pal, enabled = deleteEnabled,
+            "删除这条记录", pal, enabled = deleteEnabled, danger = true,
             modifier = Modifier.fillMaxWidth(),
         ) { onDelete() }
         Spacer(Modifier.height(LocalSdBottomInset.current + 16.dp))
@@ -444,17 +481,19 @@ private fun RecordDetail(
 @Composable
 private fun DetailRow(
     pal: SdPalette,
+    compact: Boolean,
     label: String,
     value: String,
     last: Boolean = false,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Row(Modifier.fillMaxWidth()
+        .padding(vertical = if (compact) 5.dp else 8.dp)) {
         Text(label, color = pal.muted, fontSize = 14.sp,
             modifier = Modifier.width(96.dp))
         Text(
             value, color = pal.text, fontSize = 14.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
-            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            maxLines = 3, overflow = TextOverflow.Ellipsis,
         )
     }
     if (!last) SdDivider(pal)

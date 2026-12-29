@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 外壳导航：手机系统 TabView 三页单栏，iPad NavigationSplitView
 /// 三栏（左导航 + 中队列/列表/分类 + 右详情），
@@ -72,9 +73,19 @@ struct RootView: View {
         _showingOnboarding = State(initialValue: !seen && !acceptance)
     }
 
+    /// 三栏只给 iPad：大屏 iPhone（Plus/Max）横屏是 regular 宽 +
+    /// compact 高，只看宽度会误入 iPad 三栏挤在手机横屏里。
+    /// 判档三条件全满足才分栏：iPad 设备 + regular 宽 + 非
+    /// compact 高；iPad 分屏窄窗（compact 宽）走手机单栏。
+    private var useSplitShell: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+            && horizontalSizeClass == .regular
+            && verticalSizeClass != .compact
+    }
+
     var body: some View {
         Group {
-            if horizontalSizeClass == .regular {
+            if useSplitShell {
                 splitShell
             } else {
                 tabShell
@@ -82,16 +93,14 @@ struct RootView: View {
         }
         .environmentObject(store)
         .environment(\.sdAccent, accent)
-        // iPhone 横屏 compact 才收紧；iPad 恒 regular 不受影响
+        // iPhone 横屏 compact 高才收紧；iPad 三栏恒 regular 高不受影响
         .environment(\.sdCompactHeight, verticalSizeClass == .compact)
         .tint(accent.text)
+        // 只对预设切换挂整壳弹簧；自定义取色拖动每 tick 都写
+        // customHex，挂上会全应用弹簧追手指、松手还晃，拖动直达
         .animation(
             SDMotion.animation(reduceMotion: reduceMotion),
             value: appearancePreset
-        )
-        .animation(
-            SDMotion.animation(reduceMotion: reduceMotion),
-            value: appearanceCustomHex
         )
         .fullScreenCover(isPresented: $showingOnboarding) {
             OnboardingView {

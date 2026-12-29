@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +57,11 @@ internal fun OnboardingOverlay(
     onDone: () -> Unit,
 ) {
     var frame by remember { mutableIntStateOf(0) }
-    BackHandler { onDone() }
+    // 横屏矮屏紧凑版式：字号/间距压缩、继续与跳过并排，
+    // 跳过不再被挤出首屏下沿（night207 真问题 5）。
+    val shortHeight = LocalConfiguration.current.screenHeightDp < 500
+    // 返回先回上一帧，第一帧才跳过全部
+    BackHandler { if (frame > 0) frame-- else onDone() }
     Box(
         Modifier.fillMaxSize()
             .background(pal.appBg)
@@ -68,7 +73,10 @@ internal fun OnboardingOverlay(
                 .widthIn(max = 560.dp)
                 .fillMaxWidth().fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+                .padding(
+                    horizontal = 24.dp,
+                    vertical = if (shortHeight) 12.dp else 24.dp,
+                ),
             verticalArrangement = Arrangement.Center,
         ) {
             val reduced = rememberReducedMotion()
@@ -94,15 +102,15 @@ internal fun OnboardingOverlay(
                 0 -> {
                     Text(
                         "存档解密", fontFamily = SdOrange.Serif,
-                        fontSize = 40.sp, fontWeight = FontWeight.Bold,
+                        fontSize = if (shortHeight) 30.sp else 40.sp, fontWeight = FontWeight.Bold,
                         color = pal.text, modifier = Modifier.sdRise(0),
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
                     KeyToothMark(pal, Modifier.sdRise(1))
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(if (shortHeight) 12.dp else 24.dp))
                     Text(
                         "选一份网易存档", fontFamily = SdOrange.Serif,
-                        fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        fontSize = if (shortHeight) 20.sp else 24.sp, fontWeight = FontWeight.Bold,
                         color = pal.text, modifier = Modifier.sdRise(2),
                     )
                     Spacer(Modifier.height(12.dp))
@@ -116,12 +124,12 @@ internal fun OnboardingOverlay(
                 1 -> {
                     Text(
                         "先扫描，再检测损坏", fontFamily = SdOrange.Serif,
-                        fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                        fontSize = if (shortHeight) 26.sp else 32.sp, fontWeight = FontWeight.Bold,
                         color = pal.text, modifier = Modifier.sdRise(0),
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
                     KeyToothMark(pal, Modifier.sdRise(1))
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(if (shortHeight) 12.dp else 24.dp))
                     Text(
                         "加密扫描数清加密、旧版加密与明文，密钥自动反推；" +
                             "完整性检查逐项看文件头、中央目录、CRC 与 db 结构，" +
@@ -132,13 +140,16 @@ internal fun OnboardingOverlay(
                 }
                 else -> {
                     Text(
-                        "解密完成，分享 .mcworld", fontFamily = SdOrange.Serif,
-                        fontSize = 32.sp, fontWeight = FontWeight.Bold,
+                        // 手动断行：32sp 在 393/360 会断成「分/享」
+                        "解密完成，\n分享 .mcworld",
+                        fontFamily = SdOrange.Serif,
+                        fontSize = if (shortHeight) 26.sp else 30.sp,
+                        lineHeight = if (shortHeight) 34.sp else 40.sp, fontWeight = FontWeight.Bold,
                         color = pal.text, modifier = Modifier.sdRise(0),
                     )
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
                     KeyToothMark(pal, Modifier.sdRise(1))
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(if (shortHeight) 12.dp else 24.dp))
                     Text(
                         "结果可保存到指定位置，也可分享导入国际版；" +
                             "反过来能加密回网易格式。记录里随时再分享、再保存。",
@@ -155,7 +166,7 @@ internal fun OnboardingOverlay(
             }
             }
             }
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(if (shortHeight) 16.dp else 32.dp))
             // 细线进度 + 帧号（不用圆点）
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -173,22 +184,44 @@ internal fun OnboardingOverlay(
                 Spacer(Modifier.width(12.dp))
                 Text("${frame + 1}/3", color = pal.muted, fontSize = 13.sp)
             }
-            Spacer(Modifier.height(16.dp))
-            SdPrimaryButton(
-                if (frame < 2) "继续" else "开始使用",
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (frame < 2) frame++ else onDone()
-            }
-            if (frame < 2) {
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .clip(MochiCapsule)
-                        .clickable(role = Role.Button) { onDone() },
-                    contentAlignment = Alignment.Center,
+            Spacer(Modifier.height(if (shortHeight) 8.dp else 16.dp))
+            if (shortHeight && frame < 2) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("跳过", fontSize = 14.sp, color = pal.muted)
+                    Box(
+                        Modifier.weight(0.4f).heightIn(min = 48.dp)
+                            .clip(MochiCapsule)
+                            .clickable(role = Role.Button) { onDone() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("跳过", fontSize = 14.sp, color = pal.muted)
+                    }
+                    SdPrimaryButton(
+                        "继续", pal, modifier = Modifier.weight(0.6f),
+                        minHeight = 48.dp,
+                    ) { frame++ }
+                }
+            } else {
+                SdPrimaryButton(
+                    if (frame < 2) "继续" else "开始使用", pal,
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = if (shortHeight) 48.dp else 56.dp,
+                ) {
+                    if (frame < 2) frame++ else onDone()
+                }
+                if (frame < 2) {
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .clip(MochiCapsule)
+                            .clickable(role = Role.Button) { onDone() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("跳过", fontSize = 14.sp, color = pal.muted)
+                    }
                 }
             }
         }

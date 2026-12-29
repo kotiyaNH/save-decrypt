@@ -2,14 +2,16 @@ import SwiftUI
 import UIKit
 
 /// 主题单源派生：一个线条色（预设或自定义）派生整套表面，
-/// 画布/卡片/凸起面/输入面/边框/主次文字/选中底/玻璃 tint
-/// 全部随主题色相轻染，不再恒奶油纸/暖黑（kotiya 2026-12-28
-/// 真机报：选睡莲蓝紫背景还是暖黑）。派生口径与安卓逐值同公式：
-/// 取线条色 HSL 色相，表面饱和 = 线条饱和 × 系数并封顶、明度
-/// 固定档位；黑白灰线条饱和为 0，整套天然中性灰阶零暖残留。
+/// 画布/卡片/边框/主次文字/选中底全部随主题色相轻染，
+/// 不再恒奶油纸/暖黑（kotiya 2026-12-28 真机报：选睡莲蓝紫
+/// 背景还是暖黑）。派生口径与安卓同公式：取线条色 HSL 色相，
+/// 表面饱和 = 线条饱和 × 系数并封顶、明度固定档位；黑白灰
+/// 线条饱和为 0，整套天然中性灰阶零暖残留。
 /// 文字类（主/次/强调/状态）再向黑/白混到对全部承载底
-/// （画布/卡/凸起/输入/选中 + 芯片 14% 合成底）≥4.75:1
-/// 不四舍五入，主按钮白字 ≥4.85。状态色保留原色相只微调明度。
+/// （画布/卡/凸起/输入/选中 + 芯片 14% 合成底，含选中行底）
+/// ≥4.75:1 不四舍五入，主按钮白字 ≥4.85；钥匙齿线向黑/白
+/// 混到对画布/卡 ≥3:1（非文字图形下限），浅色预设与选白/
+/// 黄/青的自定义线不再淡到看不见。状态色保留原色相只微调明度。
 enum SDTheme {
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in
@@ -106,7 +108,11 @@ final class OptionsStore: ObservableObject {
 /// （浅画布 #F6F0EE、深画布 #1C110E）。经 Environment(\.sdAccent)
 /// 全应用跟随，卡片/侧栏/底栏/滑杆/开关无一处写死暖色。
 struct AccentPalette {
+    /// 原始线条色（预设/自定义身份色，动画与缓存键用）
     let lineHex: UInt32
+    /// 实际绘制的钥匙齿线色：深浅各向黑/白混到对画布/卡 ≥3:1
+    let lineLightHex: UInt32
+    let lineDarkHex: UInt32
     let textLightHex: UInt32
     let textDarkHex: UInt32
     let buttonHex: UInt32
@@ -116,18 +122,12 @@ struct AccentPalette {
     let paperDarkHex: UInt32
     let cardLightHex: UInt32
     let cardDarkHex: UInt32
-    let raisedLightHex: UInt32
-    let raisedDarkHex: UInt32
-    let inputLightHex: UInt32
-    let inputDarkHex: UInt32
     let borderLightHex: UInt32
     let borderDarkHex: UInt32
     let inkLightHex: UInt32
     let inkDarkHex: UInt32
     let mutedLightHex: UInt32
     let mutedDarkHex: UInt32
-    let glassLightHex: UInt32
-    let glassDarkHex: UInt32
     let successLightHex: UInt32
     let successDarkHex: UInt32
     let warningLightHex: UInt32
@@ -135,7 +135,9 @@ struct AccentPalette {
     let dangerLightHex: UInt32
     let dangerDarkHex: UInt32
 
-    var line: Color { SDTheme.dynamic(light: lineHex, dark: lineHex) }
+    var line: Color {
+        SDTheme.dynamic(light: lineLightHex, dark: lineDarkHex)
+    }
     var text: Color { SDTheme.dynamic(light: textLightHex, dark: textDarkHex) }
     var buttonFill: Color { SDTheme.dynamic(light: buttonHex, dark: buttonHex) }
     var selectedFill: Color {
@@ -145,20 +147,12 @@ struct AccentPalette {
     var paper: Color { SDTheme.dynamic(light: paperLightHex, dark: paperDarkHex) }
     /// 正文实色卡 / 侧栏行底
     var card: Color { SDTheme.dynamic(light: cardLightHex, dark: cardDarkHex) }
-    /// 凸起面（内容行、次级块）
-    var raised: Color { SDTheme.dynamic(light: raisedLightHex, dark: raisedDarkHex) }
-    /// 输入面
-    var input: Color { SDTheme.dynamic(light: inputLightHex, dark: inputDarkHex) }
     /// 分隔线与卡边
     var border: Color { SDTheme.dynamic(light: borderLightHex, dark: borderDarkHex) }
     /// 主文字
     var ink: Color { SDTheme.dynamic(light: inkLightHex, dark: inkDarkHex) }
     /// 次级文字
     var muted: Color { SDTheme.dynamic(light: mutedLightHex, dark: mutedDarkHex) }
-    /// 玻璃承载层 tint（底栏/工具栏玻璃底色随主题）
-    var glassTint: Color {
-        SDTheme.dynamic(light: glassLightHex, dark: glassDarkHex)
-    }
     /// 完好 / 成功（状态色保留，只微调明度保对比）
     var success: Color {
         SDTheme.dynamic(light: successLightHex, dark: successDarkHex)
@@ -172,12 +166,41 @@ struct AccentPalette {
         SDTheme.dynamic(light: dangerLightHex, dark: dangerDarkHex)
     }
 
+    /// 派生缓存：RootView body 每次求值都访问色板（environment
+    /// + tint），设置页色块也不再整套派生；按线条色 memoize，
+    /// 同色只算一次。自定义拖动会产生大量新色，超限整表清掉
+    /// 防无界增长（清掉只是下次重算，不影响正确性）。
+    private final class DerivedCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var palettes: [UInt32: AccentPalette] = [:]
+        func palette(for hex: UInt32) -> AccentPalette? {
+            lock.lock()
+            defer { lock.unlock() }
+            return palettes[hex]
+        }
+        func store(_ palette: AccentPalette, for hex: UInt32) {
+            lock.lock()
+            defer { lock.unlock() }
+            if palettes.count >= 64 { palettes.removeAll() }
+            palettes[hex] = palette
+        }
+    }
+    private static let derivedCache = DerivedCache()
+
     /// 由任意线条色推导整套主题（预设与自定义同一公式、双端同值）。
     /// 表面：HSL 色相取线条色，饱和 = 线条饱和 × 系数封顶，
-    /// 明度固定档；选中底 = 线条向画布混；玻璃 tint = 卡向线条混。
+    /// 明度固定档；选中底 = 线条向画布混。
     /// 文字：向黑/白混到对全部承载底与芯片合成底 ≥4.75，
-    /// 按钮底向黑混到白字 ≥4.85。黑白灰饱和 0 → 全中性。
+    /// 按钮底向黑混到白字 ≥4.85，齿线对画布/卡 ≥3。
+    /// 黑白灰饱和 0 → 全中性。结果按线条色缓存。
     static func derived(fromLineHex hex: UInt32) -> AccentPalette {
+        if let cached = derivedCache.palette(for: hex) { return cached }
+        let palette = deriveUncached(fromLineHex: hex)
+        derivedCache.store(palette, for: hex)
+        return palette
+    }
+
+    private static func deriveUncached(fromLineHex hex: UInt32) -> AccentPalette {
         let hsl = hslComponents(hex)
         func surface(_ factor: Double, _ cap: Double, _ lightness: Double) -> UInt32 {
             hslHex(
@@ -204,10 +227,14 @@ struct AccentPalette {
         // 内容行底：凸起面 45% 叠卡（芯片实际落点，取差者兜底）
         let rowL = mix(cardL, toward: raisedL, fraction: 0.45)
         let rowD = mix(cardD, toward: raisedD, fraction: 0.45)
+        // 凸起/输入面只作对比兜底底色参与派生，不再导出死字段
         let basesL = [paperL, cardL, raisedL, inputL, selectedL]
         let basesD = [paperD, cardD, raisedD, inputD, selectedD]
-        let chipBasesL = [cardL, paperL, rowL]
-        let chipBasesD = [cardD, paperD, rowD]
+        // 芯片合成底必须含 selected：记录页选中行正是选中底 +
+        // StatusChip，漏算时七预设芯片对比只有 4.02–4.25（night207
+        // theme-perf 实算），补上后派生自动把芯片字混到 ≥4.75
+        let chipBasesL = [cardL, paperL, rowL, selectedL]
+        let chipBasesD = [cardD, paperD, rowD, selectedD]
 
         func textLight(_ base: UInt32) -> UInt32 {
             mixUntilContrast(
@@ -236,6 +263,14 @@ struct AccentPalette {
 
         return AccentPalette(
             lineHex: hex,
+            lineLightHex: mixUntilContrast(
+                hex, toward: 0x000000,
+                backgrounds: [paperL, cardL], chipBases: [], minimum: 3.0
+            ),
+            lineDarkHex: mixUntilContrast(
+                hex, toward: 0xFFFFFF,
+                backgrounds: [paperD, cardD], chipBases: [], minimum: 3.0
+            ),
             textLightHex: textLight(hex),
             textDarkHex: textDark(hex),
             buttonHex: mixUntilContrast(
@@ -248,18 +283,15 @@ struct AccentPalette {
             paperDarkHex: paperD,
             cardLightHex: cardL,
             cardDarkHex: cardD,
-            raisedLightHex: raisedL,
-            raisedDarkHex: raisedD,
-            inputLightHex: inputL,
-            inputDarkHex: inputD,
             borderLightHex: borderL,
             borderDarkHex: borderD,
             inkLightHex: plainLight(surface(0.50, 0.34, 0.125)),
             inkDarkHex: plainDark(surface(0.45, 0.30, 0.920)),
-            mutedLightHex: plainLight(surface(0.38, 0.26, 0.355)),
-            mutedDarkHex: plainDark(surface(0.36, 0.24, 0.685)),
-            glassLightHex: mix(cardL, toward: hex, fraction: 0.10),
-            glassDarkHex: mix(cardD, toward: hex, fraction: 0.14),
+            // muted 也走芯片兜底路径：「未检测/等待」芯片正是
+            // muted 字，plain 路径不算芯片合成底，浅黄绿自定义
+            // 色下芯片对卡会掉到 4.44（night207 theme-perf 实算）
+            mutedLightHex: textLight(surface(0.38, 0.26, 0.355)),
+            mutedDarkHex: textDark(surface(0.36, 0.24, 0.685)),
             successLightHex: textLight(0x2E6B34),
             successDarkHex: textDark(0x8FCB9B),
             warningLightHex: textLight(0x895700),

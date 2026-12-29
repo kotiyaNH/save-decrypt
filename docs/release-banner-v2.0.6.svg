@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="600" viewBox="0 0 1800 600">
+  <rect width="1800" height="600" fill="#FAF9F5"/>
+  <!-- 钥匙齿线游荡（2.0.6 新走向：斜升转折、齿深不一，线头不带点） -->
+  <path d="M-20 168 C 220 150, 360 96, 540 104 L 700 110 v52 h40 v-52 L 1010 96 v58 h42 v-58 C 1260 84, 1480 128, 1820 88" fill="none" stroke="#D97757" stroke-width="7"/>
+  <path d="M-20 486 C 260 512, 430 452, 640 466 L 820 474 v-44 h36 v44 L 1140 452 v-38 h34 v38 C 1380 470, 1580 502, 1820 468" fill="none" stroke="#D97757" stroke-width="5" opacity="0.5"/>
+  <!-- 锁扣弧 + 钥匙齿线斜穿 -->
+  <path d="M1332 428 V278 a98 98 0 0 1 196 0 V428" fill="none" stroke="#D97757" stroke-width="10"/>
+  <path d="M1276 428 H1584" fill="none" stroke="#D97757" stroke-width="10"/>
+  <path d="M1176 382 L1318 338 v40 h32 v-50 L1476 292 v40 h32 v-50 L1668 240" fill="none" stroke="#D97757" stroke-width="7"/>
+  <text x="140" y="322" font-family="'Songti SC','STSong','Noto Serif CJK SC','Noto Serif SC',serif" font-size="152" font-weight="bold" fill="#2B2118">存档解密</text>
+  <path d="M146 384 H512 v34 h30 v-34 h196" fill="none" stroke="#D97757" stroke-width="7"/>
+  <text x="146" y="472" font-family="'Songti SC','STSong','Noto Serif CJK SC','Noto Serif SC',serif" font-size="44" fill="#8A7B6B">v2.0.6 · iOS / 安卓</text>
+</svg>
