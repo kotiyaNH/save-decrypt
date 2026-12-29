@@ -85,7 +85,7 @@ struct HistoryView: View {
             SpineLayout {
             HistoryList(
                 session: session, showsDetailLinks: true,
-                zoomNamespace: recordZoom, showsHeader: true
+                showsHeader: true, zoomNamespace: recordZoom
             )
             }
                 .navigationTitle("")

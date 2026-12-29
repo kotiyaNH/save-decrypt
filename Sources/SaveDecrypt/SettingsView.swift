@@ -674,7 +674,6 @@ struct SettingsView: View {
                     category: nil
                 )
             }
-            .formStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(accent.paper.ignoresSafeArea())
             .tint(accent.text)
@@ -770,7 +769,6 @@ struct SettingsDetailColumn: View {
                 category: session.selectedCategory
             )
         }
-        .formStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(accent.paper.ignoresSafeArea())
         .tint(accent.text)
